@@ -13,6 +13,27 @@
 - **VAPID rotado**: claves nuevas generadas y puestas en el `.env` local (la privada vieja estaba commiteada en un repo público).
 - `.env.example` actualizado (Supabase, `GROQ_API_KEY` sin prefijo VITE, VAPID) y se quitó la referencia muerta a Gemini.
 
+### Commit y despliegue
+
+- Commit `2ef94a8` (`security: sacar .env del repo y mover la key de Groq al servidor`) pusheado a `main`.
+- **El deployment falló** (`dpl_J48MDqjQSqjiB1VExPNhM33wjnwE`, 2026-12-02 18:06 UTC). Producción queda intacta en `be9573a` (el deploy fallido no reemplaza nada).
+- **Causa identificada** (gracias al Build Log que pasó el usuario):
+  ```
+  Error: [unused_function] The pattern "api/groq.js" defined in `functions`
+  doesn't match any Serverless Functions inside the `api` directory.
+  ```
+  No era el código ni las env vars: era **`vercel.json`**. Declarar la función por nombre exacto (`"api/groq.js"`) hace que la validación de Vercel (CLI 68 en su builder) falle con `unused_function`, aunque el archivo exista en el repo y `@vercel/nft` lo trace bien.
+- Se descartaron antes, con evidencia:
+  - ❌ "Faltan env vars en Vercel": el usuario confirmó que `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` están cargadas.
+  - ❌ `check-env.cjs` / build sin `.env`: build local sin `.env` y con las vars por `process.env` → EXIT 0.
+  - ❌ Import fuera de `api/`: `@vercel/nft` traza `src/lib/lessonPlanPrompt.js`.
+  - ❌ Lockfile/versiones: `package-lock.json` está trackeado.
+- **Fix**: `vercel.json` vuelve al patrón glob único que ya validaba antes, con el timeout subido para todas las funciones:
+  ```json
+  "functions": { "api/*.js": { "maxDuration": 60 } }
+  ```
+  Efecto colateral aceptable: `login`, `notify` y `subscribe` también pasan a 60 s de techo (no los usan, pero no molesta).
+
 ### Hallazgo importante
 
 - **La key de Groq commiteada está inválida.** Probé el handler real (`api/groq.js`) con una llamada en vivo y Groq respondió `Invalid API Key` en 410 ms. Es decir: la generación de sesiones con IA **ya estaba rota en producción**, independientemente de este cambio. Hay que generar una key nueva en console.groq.com.
@@ -26,8 +47,8 @@
 
 ### Pendiente del usuario (no se puede hacer desde aquí)
 
-1. **Vercel → Settings → Environment Variables**: confirmar `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (si faltan, el próximo deploy falla a propósito).
-2. Agregar en Vercel: `GROQ_API_KEY` (nueva), `VITE_VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` (las nuevas del `.env` local).
+1. ~~Confirmar las env vars de Supabase en Vercel~~ → **confirmado por el usuario**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` ya están cargadas (All Environments).
+2. Agregar en Vercel las claves **nuevas**: `GROQ_API_KEY`, `VITE_VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` (las nuevas del `.env` local; las viejas quedaron inútiles).
 3. Generar una **key nueva de Groq** en console.groq.com y reemplazarla en Vercel y en `.env`.
 4. Hacer el repo **privado** (aquí no hay `gh` instalado). Ojo: los secretos viejos siguen en el historial de git, pero al rotarlos quedan inútiles.
 5. **Push**: las suscripciones viejas quedaron atadas a la VAPID anterior. Limpiar `push_subscriptions` y volver a suscribirse desde la app.
