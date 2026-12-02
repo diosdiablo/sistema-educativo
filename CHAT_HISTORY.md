@@ -1,5 +1,103 @@
 # Historial de Chat - Sistema Educativo
 
+## Sesión 2026-12-02
+
+- **Paso 1 del plan multiusuario: cerrar la puerta.** Sin tocar todavía RLS (la base sigue abierta hasta el paso 3); este paso saca los secretos privados del repo y del bundle.
+
+### Cambios hechos
+
+- `git rm --cached .env` + `.gitignore` ahora ignora `.env`, `.env.local` y `.env.*.local`. El `.env` sigue en disco (local) pero ya no se commitea.
+- **Groq pasa al servidor**: nuevo `api/groq.js` (Vercel Function, `maxDuration: 60` en `vercel.json`) y `src/lib/lessonPlanPrompt.js` (prompt compartido). `src/lib/groq.js` ya no lee `import.meta.env.VITE_GROQ_API_KEY`: hace `fetch('/api/groq')`. La key no viaja más al navegador.
+- `vite.config.js`: proxy de desarrollo para `/api/groq`, así `npm run dev` sigue funcionando sin Vercel y sin exponer la key.
+- `scripts/check-env.cjs` + `package.json` (`build`): el build **falla a propósito** si faltan `VITE_SUPABASE_URL` o `VITE_SUPABASE_ANON_KEY`. Protege el deploy ahora que `.env` no está en el repo (si Vercel no las tiene, el deploy falla en vez de publicar una app rota).
+- **VAPID rotado**: claves nuevas generadas y puestas en el `.env` local (la privada vieja estaba commiteada en un repo público).
+- `.env.example` actualizado (Supabase, `GROQ_API_KEY` sin prefijo VITE, VAPID) y se quitó la referencia muerta a Gemini.
+
+### Hallazgo importante
+
+- **La key de Groq commiteada está inválida.** Probé el handler real (`api/groq.js`) con una llamada en vivo y Groq respondió `Invalid API Key` en 410 ms. Es decir: la generación de sesiones con IA **ya estaba rota en producción**, independientemente de este cambio. Hay que generar una key nueva en console.groq.com.
+
+### Verificación
+
+- `npm run build` OK (2970+ módulos, `PlanningDocuments-B-VyeqJu.js` llama a `/api/groq`).
+- El bundle ya **no** contiene `gsk_...` ni `api.groq.com` (antes sí).
+- Handler probado: valida sin datos → 400, método GET → 405, y con key válida llamaría a Groq (no se pudo completar por la key inválida).
+- `.env` reconstruido y verificado (la anon key de Supabase sigue respondiendo 200).
+
+### Pendiente del usuario (no se puede hacer desde aquí)
+
+1. **Vercel → Settings → Environment Variables**: confirmar `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (si faltan, el próximo deploy falla a propósito).
+2. Agregar en Vercel: `GROQ_API_KEY` (nueva), `VITE_VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` (las nuevas del `.env` local).
+3. Generar una **key nueva de Groq** en console.groq.com y reemplazarla en Vercel y en `.env`.
+4. Hacer el repo **privado** (aquí no hay `gh` instalado). Ojo: los secretos viejos siguen en el historial de git, pero al rotarlos quedan inútiles.
+5. **Push**: las suscripciones viejas quedaron atadas a la VAPID anterior. Limpiar `push_subscriptions` y volver a suscribirse desde la app.
+
+### Otras notas
+
+- Backup del rework paralelo (`BoletaNotas.jsx`, `Schedule.jsx`, `supabase-schema.sql`, `CHAT_HISTORY.md`) en `$env:TEMP\opencode\rework_backup_20261202`.
+- `src/lib/gemini.js` es código muerto (nadie lo importa) y usa el patrón de key en cliente; conviene borrarlo en el paso 2.
+- El endpoint `/api/groq` queda sin autenticación: cualquiera puede llamarlo y consumir cuota. Se cierra en el paso 2 (auth) o con un rate limit.
+
+## Sesión 2026-12-01
+
+- **Plan de migración multiusuario propuesto** (a raíz de la auditoría del 30-nov). Sin cambios de código todavía; queda a la espera de que el usuario elija alcance y modo de trabajo.
+- Diagnóstico base: hoy cada navegador descarga la base entera (1.94 MB) y escribe directo a Supabase con una anon key cuyas políticas son `USING (true)`. Para multiusuario hay que cambiar tres cosas en orden: identidad real, permisos/alcance de datos, y escrituras confiables.
+- **Los 6 pasos acordados como propuesta:**
+  1. **Cerrar la puerta (≈1 h):** `git rm --cached .env` + `.gitignore`, rotar `VAPID_PRIVATE_KEY` y `VITE_GROQ_API_KEY`, mover Groq a `/api/groq.js`, repo privado. Matiz importante: la anon key **no** es el problema (es pública por diseño); el problema es RLS abierta.
+  2. **Identidad real (2-3 d):** Supabase Auth con email sintético `usuario@colegio.local`; tabla `profiles`; `signInWithPassword` + `onAuthStateChange`; borrar `api/login.js` y el fallback de `StoreContext.jsx:1114-1135`; padres con `signInWithOtp`/PIN en vez de DNI suelto; `api/notify.js` y `api/subscribe.js` con service role en servidor.
+  3. **RLS por rol (1-2 d):** admin todo; docente solo sus `assignments`; auxiliar lectura de su nivel; padre solo sus hijos (`parent_students`).
+  4. **Cargar solo lo tuyo (2 d):** completar `roleFilter` en `performLoad`, filtrar `instrument_evaluations` por curso/asignatura/periodo, paginar con `fetchAllRows`. Objetivo: de 1.94 MB a <300 KB por docente.
+  5. **Que no se pierda nada (2 d):** outbox en IndexedDB con reintento y contador "cambios sin guardar"; `setMerged` siempre merge; concurrencia optimista con `updated_at` en el WHERE o RPC `merge_instrument_evaluation`; arreglar `:1140`, `deleteFromSupabase` y las ~15 llamadas sin `await`/`catch`.
+  6. **Que no se trabe (1-2 d):** debounce + persistir solo la tabla tocada (o IndexedDB); memoizar/partir el contexto.
+  7. **Operación (½ d):** backups/PITR, rate limit en auth, alerta de egress; Supabase Pro (~$25/mes) recién a partir de ~30 usuarios diarios.
+- **Esfuerzo estimado:** 8-10 días para una persona. Mínimo viable "usable por 30 personas sin perder datos" = pasos 1 + 4 + 5 (≈5 días).
+- **Atajos descartados:** ofuscar la anon key, login solo en React, confiar en que nadie abra DevTools, subir de plan sin cerrar RLS.
+- Pendiente de decisión del usuario: alcance (plan completo / mínimo viable / solo paso 1) y modo de trabajo (rama aparte / commits chicos en main / solo SQL y diffs).
+
+## Sesión 2026-11-30
+
+- **Auditoría de readiness multiusuario (solo lectura, sin cambios de código).** El usuario pidió una evaluación profunda sobre si la app aguanta despliegue/uso con muchos usuarios concurrentes. Veredicto entregado: **no lista para escalar**; aguanta el uso actual (1 colegio, 191 alumnos, 3 usuarios) con riesgos. Orden de riesgo: seguridad > pérdida de datos > rendimiento.
+
+### Bloqueadores detectados (no arreglados)
+
+1. **Base de datos abierta a internet (crítico).** El repo `diosdiablo/sistema-educativo` es **público** y `.env` está **commiteado** con `VITE_SUPABASE_ANON_KEY`, `VITE_GROQ_API_KEY` y `VAPID_PRIVATE_KEY`. Todas las tablas usan `CREATE POLICY ... FOR ALL USING (true) WITH CHECK (true)` (ver `supabase-schema.sql:295-306`, `:379-380`). **Verificado empíricamente con la anon key:** INSERT/UPDATE/DELETE anónimo en `behavior` (201/200/200) y lectura de `users.password` (`password=not.is.null` → 3 filas). Contraseñas en texto plano; `api/login.js` compara con `.eq('password', password)`; `StoreContext.jsx:1116-1121` repite esa consulta desde el navegador.
+2. **Escrituras fallidas se pierden en silencio.** `syncToSupabase` hace `throw` (línea 1030) y muchas llamadas no lo esperan ni lo capturan (1164, 1246, 1272, 1287, 1306, 1325, 1395, 1485, 1493, 1706, 1713). Sin cola de reintento ni indicador de "pendiente". Además `setMerged` (línea 339-348) en carga completa hace `setter(normalized)` → **borra filas locales no confirmadas** (pasa en otro dispositivo, caché limpia, o tras 24 h sin sync porque `isDelta` exige `lastSync < 24h`).
+3. **Lost update en concurrencia.** `upsert(..., { onConflict: 'id' })` manda la fila completa: dos docentes editando la misma `instrument_evaluation` → gana el último. Solo `attendance` se salva por el RPC `merge_attendance`.
+
+### Bugs concretos
+
+- `StoreContext.jsx:1140` — `.catch is not a function` sobre el builder de supabase-js v2 (es thenable pero no expone `.catch` en esa cadena). Rechaza `login()` después de setear el usuario y antes de registrar `login_history`: el login "entra a medias". **Sigue abierto.**
+- `deleteFromSupabase` (1056-1065): el `try/catch` no detecta errores porque `.delete()` no lanza; hay que mirar `error`. Borrados fallidos se dan por buenos.
+- El delta sync no trae **borrados**: una fila eliminada en el servidor sigue en el estado de los clientes offline hasta la próxima carga completa.
+
+### Rendimiento medido
+
+- Carga completa = **1.94 MB por cliente**: `instrument_evaluations` 1436 KB (2395 filas), `attendance` 360 KB, `students` 70 KB. 40 docentes a las 8:00 ≈ 78 MB de golpe.
+- Free tier de Supabase (5 GB egress/mes) ≈ 2.500 cargas completas: con 40 usuarios × 20 días × 2-3 recargas ya se roza el límite.
+- Cada cambio de nota serializa toda la tabla a `localStorage` (28 `useEffect`): ~1.4 MB de `JSON.stringify` en el hilo principal por edición → tirones en tablets.
+- `localStorage` (~5-10 MB/origen): con 2-3× más evaluaciones revienta la cuota y los `catch` lo silencian → toda carga pasa a completa.
+- `VITE_GROQ_API_KEY` viaja en el bundle (`dist/assets/PlanningDocuments-*.js`): cualquiera la extrae.
+
+### Lo que sí está bien
+
+- `fetchAllRows`/`fetchAllIds` paginan de a 1000.
+- Trigger `updated_at` funcionando (probado: se movió 1506 ms en un UPDATE) → el delta sync es viable.
+- `merge_attendance` por RPC es la dirección correcta.
+- Service worker network-first + recarga por `/version.json`.
+- `/api/login` liviano, dentro del límite de 10 s de Vercel.
+
+### Pendientes nuevos (priorizados)
+
+1. Rotar secretos y sacar `.env` del repo; pasar a env vars de Vercel; hacer el repo privado.
+2. Auth real (Supabase Auth o hash bcrypt/argon2) + rate limit + RLS por rol/curso.
+3. Cola de escritura con reintento + estado "pendiente" visible; carga completa con merge, nunca replace.
+4. Concurrencia optimista en `grades`/`instrument_evaluations` (`updated_at` en el WHERE o RPC de merge por campo).
+5. Carga por curso/asignación + paginación; dejar de volcar toda la tabla a `localStorage` (IndexedDB o solo deltas).
+6. Plan Supabase Pro si pasan de ~30 usuarios diarios.
+
+- **No se pudo verificar:** prueba de carga real con varios usuarios (sin navegador conectado ni credenciales) ni el plan actual de Supabase (sin token de management válido).
+- Sin cambios de código en esta sesión; el rework paralelo (`BoletaNotas.jsx`, `Schedule.jsx`, `supabase-schema.sql`) sigue sin commitear.
+
 ## Sesión 2026-11-13
 
 - **Fix: el modal de calificación se abría pegado al borde superior de la pantalla.** Ahora se abre a la altura de la fila del estudiante que se está evaluando. Archivo afectado: `src/pages/Grades.jsx` (único archivo tocado).
@@ -9,7 +107,8 @@
 - `npm run build` OK (2970 módulos, `Grades-PNkWZm4T.js`).
 - Verificación visual hecha con un harness que replica la fórmula (`C:\Users\diosd\AppData\Local\Temp\opencode\modal-anchor-test.html`, tabla de 30 filas) y capturas headless de Edge: fila 3, fila 8, fila 20 con scroll y caso límite en ventana de 327 px de alto. En los cuatro casos el modal queda centrado en la fila y dentro de la ventana. No se pudo probar la app real (sin navegador de escritorio conectado ni credenciales).
 - **Commit pusheado a `main` (esta sesión):** `fix: abrir modal de calificacion a la altura del estudiante evaluado` (`Grades.jsx` + `CHAT_HISTORY.md`). Flujo AGENTS.md respetado: backup del working tree, `git checkout --` de los tres archivos del rework paralelo (`BoletaNotas.jsx`, `Schedule.jsx`, `supabase-schema.sql`), `npm run build` ✓, commit, y restauración del rework sin commitear.
-- **Pendiente:** confirmación visual del usuario en la app real.
+- **RESUELTO y confirmado por el usuario (13-nov-2026):** tras el 2.º intento (`be9573a`) el modal ya se abre al nivel del estudiante. Cierra el pendiente de verificación visual.
+- **Commit `be9573a` pusheado a `main` y desplegado en Vercel** ("Deployment has completed"): `fix: alinear modal de calificacion con la fila aunque la tarjeta sea alta`.
 - **Corrección del 2.º intento (el usuario reportó que seguía abriéndose arriba):** la primera fórmula centraba el modal y lo limitaba a `vh - cardH - 16`; cuando el card es **más alto que la ventana** (el caso real: la tarjeta de evaluación con criterios mide 700-900 px), ese límite se vuelve negativo y el `clamp` lo dejaba clavado en 16 px, es decir, arriba otra vez. Nueva fórmula: `top = rowTop - 12` (el **borde superior** del modal se alinea con la fila), acotado por `maxTop = vh - min(cardH, vh*0.35) - 16` para que quede visible al menos ~35% de la ventana; si el card es más alto, el overlay hace scroll. Verificado en el harness con un card de ~900 px: fila 6 → `paddingTop=384` (fila en 396, alineado); fila 12 → `paddingTop=444` (tope máximo, 263 px visibles).
 - **Despliegue en Vercel confirmado (13-nov-2026 22:38 UTC):** el commit final `10f4517` tiene deployment de **Production** con estado `success` ("Deployment has completed"). Los dos commits intermedios de los `--amend` (`c81acff`, `d71175e`) generaron sus propios deployments: el primero terminó bien y el segundo quedó cancelado por el push siguiente. La URL del deployment responde con la pantalla de Vercel Authentication (proyecto protegido), así que el bundle desplegado no se pudo inspeccionar desde aquí; la confirmación viene de la API de deployments de GitHub/Vercel.
 

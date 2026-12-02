@@ -6,6 +6,9 @@
   "functions": {
     "api/*.js": {
       "maxDuration": 10
+    },
+    "api/groq.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
