@@ -33,6 +33,65 @@
   "functions": { "api/*.js": { "maxDuration": 60 } }
   ```
   Efecto colateral aceptable: `login`, `notify` y `subscribe` también pasan a 60 s de techo (no los usan, pero no molesta).
+- Commit `f17cc7e` pusheado a `main` (solo `vercel.json` + `CHAT_HISTORY.md`), con el rework paralelo respaldado y restaurado intacto.
+- **Deployment `f17cc7e`: SUCCESS** ✅ (18:27 UTC, `sistema-educativo-3v1c8r489-diosdiablos-projects.vercel.app`). El fix del `vercel.json` era correcto: Vercel ya no rechaza la config.
+- **Hallazgo al intentar verificar el endpoint**: todos los dominios `*.vercel.app` del proyecto (`3v1c8r489`, `diosdiablos-projects`, `git-main`) están detrás de **Vercel Authentication**:
+  - `GET /` devuelve 200 pero es la página *Login - Vercel* (`X-Matched-Path: /login`), no la app.
+  - `POST /api/*` devuelve 401 `{"error":{"message":"Protected deployment","code":"401"}}`, e igual para rutas inexistentes (`/api/nope`), así que la protección se aplica antes del routing y no se puede distinguir 404/400 desde afuera.
+  - Consecuencia: para cualquier usuario sin sesión de Vercel, `/api/login`, `/api/subscribe`, `/api/notify` y ahora `/api/groq` responden 401. Si el equipo entra con la sesión de Vercel abierta no lo nota, pero docentes/padres no podrían usar nada que dependa de `api/`.
+  - **Resuelto**: el dominio de producción real es **https://sistema-educativo-olive.vercel.app** (el alias `*.vercel.app` generado sí está protegido; el alias `-olive` no).
+- **Verificación de punta a punta en producción (2026-12-02)**:
+  - `POST /api/groq` con body vacío → `500 {"error":"Groq no está configurado en el servidor (falta GROQ_API_KEY)"}`. Es decir: **la función existe, está ruteada y ejecuta el handler**.
+  - `POST /api/login` con body vacío → 400, `POST /api/nope` → 405: los demás endpoints responden normal en ese dominio (no hay protección SSO ahí).
+  - Bundle desplegado: `/assets/PlanningDocuments-CWFRWLqN.js` contiene `fetch('/api/groq')` y **no** contiene `gsk_` ni `api.groq.com`.
+- **Único bloqueo restante para la IA**: falta `GROQ_API_KEY` en Vercel con una key válida (la vieja estaba muerta). Al cargarla y redeployar, `POST /api/groq` debería devolver 200 con el JSON del plan.
+
+### Paso 2 implementado (auth real) — 2026-12-02
+
+Código listo (build OK). **Todavía no desplegado**: falta correr la migración, porque sin usuarios de Auth nadie podría entrar.
+
+- `migrations/001_auth.sql` (nuevo, no toca el `supabase-schema.sql` del rework): agrega `users.auth_id` (FK a `auth.users`), y las funciones `current_staff_role()` / `current_staff_id()` que normalizan el rol (`Docente` → `teacher`) y resuelven el usuario por `auth.uid()`.
+- `src/lib/auth.js` (nuevo): `emailForUsername()` (email sintético determinístico `usuario@portalagro.local`, invisible para el usuario), `signInWithUsername`, `signOutNow`, `getCurrentSession`, `onAuthChange`, `loadStaffProfile`, `changeOwnPassword`, `staffRequest`.
+- `StoreContext.jsx`:
+  - `login()` ahora es `supabase.auth.signInWithPassword` + perfil desde `users` por `auth_id`. **Se eliminó el fallback que comparaba `password` en texto plano** y la llamada a `/api/login`.
+  - La sesión se restaura con `getSession()` + `onAuthChange`; ya no se confía en `localStorage.edu_current_user_session` (que se podía editar para cambiarse el rol).
+  - `performLoad` no descarga nada sin sesión (salvo el portal de padres, que sigue con `sessionStorage.edu_parent_dni`).
+  - `guestLogin` eliminado; `isAdmin` ya no incluye `|| isGuest`.
+  - Bug arreglado: `.catch is not a function` al limpiar `force_logout` (era un builder de Supabase, no una Promise).
+  - `register` / `deleteUser` / cambio de contraseña pasan por `/api/staff` (service_role).
+- `api/staff.js` (nuevo): verifica el JWT del que llama, exige rol admin **en el servidor**, y con service_role crea/borra cuentas de Auth y cambia contraseñas. `api/login.js` **eliminado**.
+- `scripts/migrate-auth.mjs` (nuevo): crea las cuentas de Auth con **la contraseña actual** de cada usuario, vincula `users.auth_id`, imprime contraseñas temporales si alguna es demasiado corta, y deja backup de las contraseñas viejas en `%TEMP%\opencode` antes de vaciar la columna.
+- `.env.example`: documenta `SUPABASE_SERVICE_ROLE_KEY` (sin prefijo VITE).
+- `vite.config.js`: el dev server ahora ejecuta **todos** los handlers de `api/*.js` (antes solo `/api/groq`), leyendo `process.env` desde el `.env` como en Vercel. Verificado: `/api/staff` sin token → 500 "falta SUPABASE_SERVICE_ROLE_KEY", `/api/nope` → 404.
+
+Pendiente para cerrar el paso 2:
+1. ~~Correr `migrations/001_auth.sql`~~ ✅ hecho por el usuario (3 usuarios, `auth_id` creado, `tiene_auth=false` antes de migrar).
+2. ~~`SUPABASE_SERVICE_ROLE_KEY` en `.env`~~ ✅ (JWT `service_role` del proyecto `oayalxvbuhtxdqlnxuee`, verificado que coincide con la URL).
+3. ~~`node scripts/migrate-auth.mjs`~~ ✅ ejecutado:
+   - `admin` y `jmartel`: cuenta creada con **su contraseña de siempre** → `login OK`.
+   - `fcanevaro`: la contraseña tenía menos de 6 caracteres → se generó una temporal (no se anota acá por seguridad; hay que cambiarla desde Usuarios).
+   - Backup de contraseñas viejas en `%TEMP%\opencode\users-password-backup-2026-12-02T19-05-29-378Z.json`.
+   - `users.password` quedó **vacío** en las 3 filas.
+   - Verificado además el flujo real del cliente: login anónimo → perfil por `auth_id` (`fcanevaro`, 6 assignments) → token válido server-side → `/api/staff` lo vería como no-admin.
+4. ~~Falta: probar el login en local~~ ✅ probado el flujo completo contra el dev server:
+   - Sin token → `401 {"error":"Sin sesión"}`.
+   - `fcanevaro` (assistant) → `403 {"error":"Solo un administrador puede gestionar usuarios"}`.
+   - `admin` → crea usuario de prueba (`zz_prueba_auth`) 200, ese usuario **puede iniciar sesión**, su perfil queda vinculado por `auth_id`, y el borrado deja limpio tanto Auth (3 cuentas) como `users`.
+   - Bug arreglado: la ruta de refresco de perfil volvía a poner el rol crudo de la base (`"Docente"`), deshaciendo `normalizeRole`; ahora normaliza también ahí.
+5. Falta: cargar `SUPABASE_SERVICE_ROLE_KEY` en Vercel, commitear y desplegar.
+
+Notas para el paso 3: RLS sigue abierta (`USING (true)`), así que la anon key todavía lee/escribe todo; los padres siguen entrando solo con DNI; `force_logout` ya no invalida sesiones de Auth (hay que usar `admin.signOut` o revocar tokens).
+
+### Decisión de rumbo (2026-12-02)
+
+- Groq se deja como está por ahora (la función queda desplegada y sin key); **más adelante probablemente se elimine**. El foco pasa al objetivo real: que la app funcione con muchos usuarios concurrentes.
+- Relevamiento de la identidad actual (para el paso 2):
+  - `login()` en `StoreContext.jsx:1086` llama a `/api/login` y, si falla, hace **fallback a leer `users.password` en texto plano** desde el cliente (`:1116-1121`). `api/login.js` también compara `password` en texto plano contra la tabla.
+  - La sesión vive en `localStorage.edu_current_user_session` y se restaura **sin validar** (`:193-211`); cualquiera puede editarla y cambiarse el rol.
+  - `performLoad` descarga datos **aunque no haya login** (`:233-237`), por eso hoy la app muestra/infiere datos antes de entrar.
+  - `users` reales: `admin` (admin), `fcanevaro` (assistant, 6 assignments), `jmartel` (**role con mayúscula: "Docente"**, 8 assignments). Hay que normalizar el casing en RLS.
+  - Padres: `ParentLogin.jsx` entra **solo con DNI**, sin contraseña; 191 estudiantes, 148 DNIs de apoderado únicos.
+- Plan del paso 2 acordado en la conversación: Supabase Auth con email sintético determinístico (`usuario@portalagro.local`), tabla `profiles`, migración invisible (misma contraseña), sin fallback a texto plano, sin invitado, y padres con DNI + PIN.
 
 ### Hallazgo importante
 

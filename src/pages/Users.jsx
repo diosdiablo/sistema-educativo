@@ -19,6 +19,7 @@ export default function Users() {
   const [tempAssignments, setTempAssignments] = useState([]);
   const [newAssignment, setNewAssignment] = useState({ classId: '', subjectId: '' });
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const handleOpenModal = (user = null) => {
     if (user) {
@@ -75,7 +76,7 @@ export default function Users() {
     setIsAssignmentModalOpen(false);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -94,9 +95,11 @@ export default function Users() {
       if (formData.password) updates.password = formData.password;
       updateUser(editingUser.id, updates);
     } else {
-      const success = register(formData.name, formData.username, formData.password, formData.role);
+      setSaving(true);
+      const success = await register(formData.name, formData.username, formData.password, formData.role);
+      setSaving(false);
       if (!success) {
-        setError('El nombre de usuario ya existe.');
+        setError('No se pudo crear el usuario (revisá que el nombre no exista y la contraseña tenga 6+ caracteres).');
         return;
       }
     }

@@ -34,7 +34,8 @@ if (missing.length > 0) {
 const warnings = [
   ['VITE_VAPID_PUBLIC_KEY', 'los navegadores no van a poder suscribirse a notificaciones push'],
   ['VAPID_PRIVATE_KEY', 'el envio de notificaciones push va a fallar'],
-  ['GROQ_API_KEY', 'la generacion de sesiones con IA va a fallar']
+  ['GROQ_API_KEY', 'la generacion de sesiones con IA va a fallar'],
+  ['SUPABASE_SERVICE_ROLE_KEY', 'no se van a poder crear usuarios, cambiar contraseñas ni borrarlos desde la app']
 ];
 
 for (const [key, effect] of warnings) {

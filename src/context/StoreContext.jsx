@@ -1,5 +1,15 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { supabase, setSupabaseReadOnly } from '../lib/supabase';
+import {
+  signInWithUsername,
+  signOutNow,
+  getCurrentSession,
+  onAuthChange,
+  loadStaffProfile,
+  changeOwnPassword,
+  staffRequest,
+  normalizeRole
+} from '../lib/auth';
 import { uploadDocFile, getDocFile, deleteDocFile } from '../lib/storage';
 import { LEVELS } from '../utils/attendanceLevels';
 import { normalizeDni } from '../utils/dni';
@@ -191,23 +201,49 @@ const [grades, setGrades] = useState(() => loadData('edu_grades', []));
   const [sessionReady, setSessionReady] = useState(false);
 
   useEffect(() => {
-    const savedUser = sessionStorage.getItem('edu_current_user_session') || localStorage.getItem('edu_current_user_session');
-    if (savedUser) {
+    let alive = true;
+
+    (async () => {
       try {
-        const user = JSON.parse(savedUser);
-        if (user && (user.force_logout || user.forceLogout)) {
+        const session = await getCurrentSession();
+        if (session?.user) {
+          const profile = await loadStaffProfile(session.user.id);
+          if (profile && alive) {
+            const normalizedUser = {
+              ...sanitizeUser(profile),
+              role: normalizeRole(profile.role),
+              assignments: normalizeAssignments(profile.assignments)
+            };
+            setCurrentUser(normalizedUser);
+            sessionStorage.setItem('edu_current_user_session', JSON.stringify(normalizedUser));
+          }
+        } else {
           sessionStorage.removeItem('edu_current_user_session');
           localStorage.removeItem('edu_current_user_session');
-        } else {
-          setCurrentUser(user);
-          sessionStorage.setItem('edu_current_user_session', JSON.stringify(user));
         }
-      } catch {
-        sessionStorage.removeItem('edu_current_user_session');
+      } catch (err) {
+        console.error('No se pudo restaurar la sesión:', err.message);
       }
-    }
-    setIsLoading(false);
-    setSessionReady(true);
+      if (alive) {
+        setIsLoading(false);
+        setSessionReady(true);
+      }
+    })();
+
+    // Si Supabase cierra la sesión (token revocado, logout en otro dispositivo),
+    // se limpia el usuario en memoria. Ya no se confía en el localStorage.
+    const unsubscribe = onAuthChange((session) => {
+      if (!session) {
+        setCurrentUser(null);
+        sessionStorage.removeItem('edu_current_user_session');
+        localStorage.removeItem('edu_current_user_session');
+      }
+    });
+
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
   }, []);
 
   // Auto-refresh when new version is deployed
@@ -231,7 +267,10 @@ const [grades, setGrades] = useState(() => loadData('edu_grades', []));
   }, []);
 
 useEffect(() => {
-    if (isOnline && sessionReady) {
+    // Sin sesión no se descarga nada: antes la app traía toda la base
+    // incluso en la pantalla de login.
+    const parentSession = sessionStorage.getItem('edu_parent_dni');
+    if (isOnline && sessionReady && (currentUser?.id || parentSession)) {
       performLoad();
     }
   }, [isOnline, sessionReady, currentUser?.id]);
@@ -464,6 +503,7 @@ useEffect(() => {
           const refreshed = {
             ...currentUser,
             ...freshUser,
+            role: normalizeRole(freshUser.role || currentUser.role),
             assignments: normalizeAssignments(freshUser.assignments)
           };
           setCurrentUser(refreshed);
@@ -1085,59 +1125,35 @@ useEffect(() => {
 
   const login = async (username, password) => {
     let loggedInUser = null;
+
     if (isOnline) {
       try {
-        const response = await fetch('/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password })
-        });
-        if (response.ok) {
-          const json = await response.json();
-          if (json && json.ok && json.user) {
-            console.log('User logged in:', json.user.name, 'role:', json.user.role, 'assignments:', json.user.assignments);
-            const normalizedUser = {
-              ...json.user,
-              assignments: normalizeAssignments(json.user.assignments)
-            };
-            setCurrentUser(normalizedUser);
-            sessionStorage.setItem('edu_current_user_session', JSON.stringify(normalizedUser));
-            localStorage.setItem('edu_current_user_session', JSON.stringify(normalizedUser));
-            loggedInUser = normalizedUser;
-          }
-        }
-      } catch (err) {
-        console.error('Login API error, intentando validación local:', err);
-      }
-    }
-    
-    if (!loggedInUser && isOnline) {
-      try {
-        const { data: dbUser } = await supabase
-          .from('users')
-          .select('id, username, name, role, assignments, force_logout, created_at, updated_at')
-          .eq('username', username)
-          .eq('password', password)
-          .maybeSingle();
-        if (dbUser) {
-          const normalizedUser = {
-            ...sanitizeUser(dbUser),
-            assignments: normalizeAssignments(dbUser.assignments)
+        const session = await signInWithUsername(username, password);
+        const profile = await loadStaffProfile(session.user.id);
+        if (profile) {
+          loggedInUser = {
+            ...sanitizeUser(profile),
+            role: normalizeRole(profile.role),
+            assignments: normalizeAssignments(profile.assignments)
           };
-          setCurrentUser(normalizedUser);
-          sessionStorage.setItem('edu_current_user_session', JSON.stringify(normalizedUser));
-          localStorage.setItem('edu_current_user_session', JSON.stringify(normalizedUser));
-          loggedInUser = normalizedUser;
+          setCurrentUser(loggedInUser);
+          sessionStorage.setItem('edu_current_user_session', JSON.stringify(loggedInUser));
+          localStorage.setItem('edu_current_user_session', JSON.stringify(loggedInUser));
+        } else {
+          // Cuenta de Auth sin fila en `users`: no tiene perfil ni permisos.
+          await signOutNow();
         }
       } catch (err) {
-        console.error('Supabase login error:', err);
+        console.error('Login error:', err.message);
       }
     }
-    
+
     if (loggedInUser) {
       setUsers(prev => prev.map(u => u.id === loggedInUser.id ? { ...u, force_logout: false } : u));
       if (isOnline) {
-        supabase.from('users').update({ force_logout: false }).eq('id', loggedInUser.id).catch(err => console.warn('force_logout clear:', err.message));
+        supabase.from('users').update({ force_logout: false }).eq('id', loggedInUser.id)
+          .then(({ error }) => { if (error) console.warn('force_logout clear:', error.message); })
+          .catch(err => console.warn('force_logout clear:', err.message));
       }
       const entry = {
         id: generateId(),
@@ -1165,21 +1181,6 @@ useEffect(() => {
       return true;
     }
     return false;
-  };
-
-  const guestLogin = () => {
-    const guestUser = {
-      id: 'guest',
-      username: 'invitado',
-      name: 'Invitado',
-      role: 'teacher',
-      isGuest: true,
-      assignments: []
-    };
-    setCurrentUser(guestUser);
-    sessionStorage.setItem('edu_current_user_session', JSON.stringify(guestUser));
-    localStorage.setItem('edu_current_user_session', JSON.stringify(guestUser));
-    return true;
   };
 
   const logout = () => {
@@ -1220,6 +1221,7 @@ useEffect(() => {
     localStorage.removeItem('edu_current_user_v2');
     sessionStorage.removeItem('edu_current_user_session');
     localStorage.removeItem('edu_current_user_session');
+    signOutNow();
   };
 
   const addStudent = async (student) => {
@@ -1339,9 +1341,19 @@ useEffect(() => {
       setCurrentUser(prev => ({ ...prev, ...sanitizeUser(payload) }));
     }
     if (isOnline) {
+      // Las contraseñas ya no se guardan en la tabla `users`: viven en Supabase Auth.
+      if (cleanUpdates.password) {
+        if (currentUser?.id === id) {
+          changeOwnPassword(cleanUpdates.password)
+            .catch(err => console.error('No se pudo cambiar la contraseña:', err.message));
+        } else {
+          staffRequest({ action: 'set-password', userId: id, password: cleanUpdates.password })
+            .catch(err => console.error('No se pudo cambiar la contraseña:', err.message));
+        }
+      }
       const prepared = prepareForSupabase({ id, ...cleanUpdates }, 'users');
       delete prepared.id;
-      if (!prepared.password) delete prepared.password;
+      delete prepared.password;
       supabase.from('users').update(prepared).eq('id', id)
         .then(({ error }) => {
           if (error) console.error('Supabase error updating user:', JSON.stringify(error));
@@ -1362,8 +1374,16 @@ useEffect(() => {
     setLearningSessions(prev => prev.filter(l => l.uploadedById !== id));
     
     if (currentUser?.id === id) setCurrentUser(null);
-    
-    deleteFromSupabase('users', id);
+
+    if (isOnline) {
+      // Borra también la cuenta de acceso (Supabase Auth) y la fila de `users`.
+      try {
+        await staffRequest({ action: 'delete', userId: id });
+      } catch (err) {
+        console.error('No se pudo borrar la cuenta de acceso:', err.message);
+      }
+      deleteFromSupabase('users', id);
+    }
     
     if (isOnline) {
       try {
@@ -1380,22 +1400,21 @@ useEffect(() => {
     return true;
   };
 
-  const register = (name, username, password, role = 'teacher') => {
-    if (users.find(u => u.username === username)) return false;
-    const newUser = { 
-      id: generateId(), 
-      name, 
-      username, 
-      password, 
-      role,
-      assignments: [],
-      createdAt: new Date().toISOString()
-    };
-    setUsers(prev => [...prev, sanitizeUser(newUser)]);
-    syncToSupabase('users', [newUser], true)
-      .then(() => sendBroadcast('users', 'INSERT', sanitizeUser({ ...newUser, created_at: newUser.createdAt })))
-      .catch(err => console.error('Error registering user:', err));
-    return newUser;
+  const register = async (name, username, password, role = 'teacher') => {
+    if (users.find(u => String(u.username).toLowerCase() === String(username).toLowerCase())) return false;
+    if (!isOnline) return false;
+
+    try {
+      // El servidor crea la cuenta de acceso y la fila en `users`.
+      const { user } = await staffRequest({ action: 'create', name, username, password, role });
+      const newUser = { ...user, assignments: user.assignments || [] };
+      setUsers(prev => [...prev, sanitizeUser(newUser)]);
+      sendBroadcast('users', 'INSERT', sanitizeUser(newUser));
+      return newUser;
+    } catch (err) {
+      console.error('Error registering user:', err.message);
+      return false;
+    }
   };
 
   const saveAttendanceDate = (date, records = {}, level = LEVELS.CLASE) => {
@@ -2164,7 +2183,7 @@ useEffect(() => {
 
   const baseValue = {
     isOnline, isLoading, syncStatus,
-    users, currentUser, login, guestLogin, logout, loginHistory,
+    users, currentUser, login, logout, loginHistory,
     students, subjects, attendance, grades, classes,
     instruments, instrumentEvaluations, diagnosticEvaluations,
     addStudent, updateStudent, deleteStudent, importStudentsBulk, clearAllStudents,
@@ -2185,7 +2204,7 @@ useEffect(() => {
     setInstruments, setInstrumentEvaluations, setSchedule, setDiagnosticEvaluations, setCurrentUser,
     autoBackup, syncToSupabaseManual, fetchFromSupabase, getPlanningFileData,
     isGuest,
-    isAdmin: currentUser?.role === 'admin' || currentUser?.username === 'admin' || isGuest,
+    isAdmin: currentUser?.role === 'admin' || currentUser?.username === 'admin',
     isAssistant: currentUser?.role === 'assistant'
   };
 
