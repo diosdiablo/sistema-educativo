@@ -133,8 +133,22 @@ Pendiente para cerrar el paso 2:
 - `ParentDashboard.jsx`: pide los datos por RPC y usa el store solo como respaldo; muestra "Cargando..." mientras llega.
 - `StoreContext.jsx`: limpia `force_logout` por RPC (con respaldo a la escritura directa).
 - Orden elegido para no romper el portal: **desplegar el frontend primero** (sigue usando las tablas) y activar RLS después.
+- Commit `e65240f` (código del paso 3) pusheado a `main`; deploy `assets/index-7iRj-6tq.js` en producción.
 
-Notas para el paso 3: RLS sigue abierta (`USING (true)`), así que la anon key todavía lee/escribe todo; los padres siguen entrando solo con DNI; `force_logout` ya no invalida sesiones de Auth (hay que usar `admin.signOut` o revocar tokens).
+#### Paso 3 ejecutado y verificado (2026-12-03)
+
+- El usuario corrió `migrations/002_rls.sql` en el SQL Editor de Supabase. **No se perdió ni una fila.**
+- Conteo de las 20 tablas después (service_role): **2.911 filas** = 2.909 del backup + 1 acceso real de `jmartel` + 1 acceso de prueba del portal. Ese acceso de prueba se borró después (queda **2.910**, idéntico al esperado).
+  - `attendance` 90 · `instrument_evaluations` 2395 · `students` 191 · `events` 58 · `login_history` 52 · `instruments` 37 · `schedule` 28 · `classes` 21 · `subjects` 12 · `chat_messages` 8 · `planning_documents` 5 · `period_dates` 4 · `profiles` 3 · `users` 3 · `grades` 1 · `curriculum` 1 · `push_subscriptions` 1 · `behavior` 0 · `diagnostic_evaluations` 0 · `learning_sessions` 0.
+- **Anon (padres)**: leer `students`/`users`/`grades`/`attendance` → 200 con **0 filas**; `INSERT behavior` → 401 `42501`; `DELETE students` → 204 sin borrar nada (RLS filtra). Ya no hay fuga.
+- **Portal de padres por RPC**: `parent_login(47780282)` → `ok:true`, 4 hijos. `parent_portal(47780282)` → 4 alumnos (solo los suyos), 50 evaluaciones, 82 días de asistencia (recortada al alumno), 12 materias, 37 instrumentos, 0 notas/evaluaciones de otros alumnos. `47214086` → 3 hijos. DNI inexistente → 0 hijos / `ok:false`.
+- **Verificado en el navegador en producción**: `/parent` → DNI `47780282` → `/parent/dashboard` con los 4 hijos, selector, notas por competencia, actividades y bimestres. Funciona con RLS activo.
+- **Personal**: login de `admin` OK; lee 191 estudiantes y 4 usuarios. Docente temporal: lee todo, **INSERT grades 201** con alumno real (y DELETE 204), **INSERT classes 403**, DELETE students no borra nada, `clear_force_logout` 204. **Intento de auto-escalada** (PATCH de su propia fila con `role:'admin'`) → 200 pero el rol **quedó en `teacher`** (el trigger lo revirtió); solo cambió su nombre. Docente temporal borrado al final.
+- **Tiempo real**: canal `postgres_changes` con sesión de staff → `SUBSCRIBED` y llegan `INSERT`/`DELETE` con RLS activo.
+- **Bug encontrado y arreglado**: `students.class_id` guarda el **nombre** de la clase (`"5° GRADO A"`), no el id de `classes`. El panel de padres buscaba por id y mostraba "Sin sección" (bug previo, no de RLS). Se arregló en `ParentDashboard.jsx` (`getStudentClass` acepta id o nombre, y `sectionLabel` evita duplicar el texto). No hizo falta tocar la base.
+- **Hallazgo**: `grades` guarda `score` numérico (columna `numeric`); con `"A"` da error `22P02`. La app ya normaliza números → letras al leer.
+
+Notas para el paso 3: RLS ya está activa; la anon key solo puede ejecutar `parent_login`/`parent_portal`. `force_logout` ya no invalida sesiones de Auth (habría que usar `admin.signOut` o revocar tokens).
 
 ### Decisión de rumbo (2026-12-02)
 

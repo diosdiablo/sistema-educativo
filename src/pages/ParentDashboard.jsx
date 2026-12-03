@@ -118,7 +118,19 @@ export default function ParentDashboard() {
   }, [currentChild, grades, instrumentEvaluations, instruments, subjects, selectedPeriod]);
 
   const getStudentClass = (student) => {
-    return classes.find(c => c.id === student.classId || c.id === student.class_id);
+    // En los datos actuales `students.class_id` guarda el NOMBRE de la clase
+    // ("5° GRADO A"), no el id interno de `classes`.
+    const key = student.classId || student.class_id;
+    if (!key) return null;
+    return classes.find(c => c.id === key || c.name === key) || { name: key };
+  };
+
+  // Sección del alumno, sin repetir el mismo dato dos veces.
+  const sectionLabel = (student) => {
+    const name = getStudentClass(student)?.name || '';
+    const grade = student.gradeLevel || student.grade || '';
+    if (name && grade && name !== grade) return `${name} | ${grade}`;
+    return name || grade || 'Sin sección';
   };
 
   const handleLogout = () => {
@@ -184,7 +196,7 @@ export default function ParentDashboard() {
               cursor: 'pointer'
             }}>
               {children.map((c, i) => (
-                <option key={c.id} value={i}>{c.name} - {getStudentClass(c)?.name || 'Sin sección'}</option>
+                <option key={c.id} value={i}>{c.name} - {sectionLabel(c)}</option>
               ))}
             </select>
           </div>
@@ -207,7 +219,7 @@ export default function ParentDashboard() {
                 <div>
                   <h2 style={{ fontSize: '1.15rem', fontWeight: 500, margin: 0, color: 'var(--text-primary)' }}>{currentChild.name}</h2>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-                    {getStudentClass(currentChild)?.name || 'Sin sección'} | {currentChild.gradeLevel || currentChild.grade || ''}
+                    {sectionLabel(currentChild)}
                   </p>
                 </div>
               </div>
