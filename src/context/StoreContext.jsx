@@ -14,6 +14,12 @@ import { uploadDocFile, getDocFile, deleteDocFile } from '../lib/storage';
 import { useToast } from '../components/Toast';
 import { LEVELS } from '../utils/attendanceLevels';
 import { normalizeDni } from '../utils/dni';
+import {
+  buildEvaluationPatch,
+  hasPatchContent,
+  mergeEvaluationScores,
+  normalizeEvaluationRow
+} from '../lib/evaluationMerge';
 
 const StoreContext = createContext();
 
@@ -1844,6 +1850,7 @@ useEffect(() => {
 
   const saveInstrumentEvaluation = async (evaluation) => {
     const newEvaluation = { ...evaluation, id: evaluation.id || generateId(), createdAt: new Date().toISOString() };
+    const previous = evaluation.id ? instrumentEvaluations.find(e => e.id === evaluation.id) : null;
     console.log('Saving evaluation locally:', newEvaluation.id, '| isOnline:', isOnline);
     setInstrumentEvaluations(prev => {
       const exists = prev.find(e => e.id === newEvaluation.id);
@@ -1852,45 +1859,114 @@ useEffect(() => {
       }
       return [...prev, newEvaluation];
     });
-    
-    if (isOnline) {
-      const supabaseData = {
-          id: newEvaluation.id,
-          instrument_id: newEvaluation.instrumentId,
-          student_id: newEvaluation.studentId,
-          user_id: currentUser?.id || null,
-          competency_id: newEvaluation.competencyId,
-          subject_id: newEvaluation.subjectId,
-          class_id: newEvaluation.classId,
-          score: newEvaluation.score,
-          max_possible: newEvaluation.maxPossible,
-          qualitative: newEvaluation.qualitative,
-          period: newEvaluation.period,
-          activity_name: newEvaluation.activityName,
-          instrument_type: newEvaluation.instrumentType,
-          scores: typeof newEvaluation.scores === 'object' ? JSON.stringify(newEvaluation.scores) : newEvaluation.scores,
-          criteria: typeof newEvaluation.criteria === 'object' ? JSON.stringify(newEvaluation.criteria) : newEvaluation.criteria,
-          date: newEvaluation.date || new Date().toISOString().split('T')[0]
-        };
-      try {
-        const { error } = await supabase.from('instrument_evaluations').upsert(supabaseData, { onConflict: 'id' });
-        if (error) {
-          console.error('Error saving evaluation to Supabase:', error, error.details);
-          // No se pierde: queda en la cola con el mismo formato que usa Supabase.
+
+    if (!isOnline) return;
+
+    const supabaseData = {
+      id: newEvaluation.id,
+      instrument_id: newEvaluation.instrumentId,
+      student_id: newEvaluation.studentId,
+      user_id: currentUser?.id || null,
+      competency_id: newEvaluation.competencyId,
+      subject_id: newEvaluation.subjectId,
+      class_id: newEvaluation.classId,
+      score: newEvaluation.score,
+      max_possible: newEvaluation.maxPossible,
+      qualitative: newEvaluation.qualitative,
+      period: newEvaluation.period,
+      activity_name: newEvaluation.activityName,
+      instrument_type: newEvaluation.instrumentType,
+      scores: typeof newEvaluation.scores === 'object' ? JSON.stringify(newEvaluation.scores) : newEvaluation.scores,
+      criteria: typeof newEvaluation.criteria === 'object' ? JSON.stringify(newEvaluation.criteria) : newEvaluation.criteria,
+      date: newEvaluation.date || new Date().toISOString().split('T')[0]
+    };
+
+    // Fila existente con versión conocida: se guarda por parche y, si otro
+    // docente ya guardó, se mezcla en vez de pisarlo (RPC 003).
+    if (previous && previous.updated_at) {
+      const patch = buildEvaluationPatch(previous, newEvaluation);
+      if (hasPatchContent(patch)) {
+        let attemptPatch = patch;
+        let expected = previous.updated_at;
+        try {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const { data, error } = await supabase.rpc('merge_instrument_evaluation', {
+              p_id: newEvaluation.id,
+              p_patch: attemptPatch,
+              p_expected_updated_at: expected
+            });
+            if (error) {
+              // Función todavía no instalada: se usa el camino de siempre.
+              if (error.code === 'PGRST202' || error.code === '42883') break;
+              throw error;
+            }
+            const status = data && data.status;
+            if (status === 'applied') {
+              const row = normalizeEvaluationRow(data.row);
+              setInstrumentEvaluations(prev => prev.map(e => e.id === row.id ? { ...e, ...row } : e));
+              clearPendingWrite('instrument_evaluations', [newEvaluation.id]);
+              markSynced('instrument_evaluations', [newEvaluation.id]);
+              sendBroadcast('instrument_evaluations', 'UPDATE', row);
+              return;
+            }
+            if (status === 'missing') break;
+            if (status === 'denied') {
+              setSyncStatus('error');
+              notifySaveError('instrument_evaluations');
+              return;
+            }
+            if (status === 'conflict') {
+              const serverRow = normalizeEvaluationRow(data.row || {});
+              attemptPatch = {
+                ...attemptPatch,
+                scores: mergeEvaluationScores(serverRow.scores, attemptPatch.scores)
+              };
+              expected = (data.row && data.row.updated_at) || serverRow.updated_at;
+              if (attempt === 2) {
+                // Choque sostenido: se guarda lo mezclado en la cola, sin perder nada.
+                addPendingWrite('instrument_evaluations', [{
+                  ...(data.row || {}),
+                  ...attemptPatch,
+                  scores: JSON.stringify(attemptPatch.scores || {})
+                }]);
+                setSyncStatus('error');
+                try {
+                  toastRef.current?.('Otro usuario está editando esta evaluación. Tus cambios quedaron guardados en este equipo y se reintentarán.', 'error', 8000);
+                } catch {}
+                return;
+              }
+              continue;
+            }
+            break;
+          }
+        } catch (err) {
+          console.error('Error guardando evaluación (merge):', err?.message || err);
           addPendingWrite('instrument_evaluations', [supabaseData]);
           setSyncStatus('error');
           notifySaveError('instrument_evaluations');
-        } else {
-          clearPendingWrite('instrument_evaluations', [newEvaluation.id]);
-          markSynced('instrument_evaluations', [newEvaluation.id]);
-          sendBroadcast('instrument_evaluations', 'INSERT', newEvaluation);
+          return;
         }
-      } catch (err) {
-        console.error('Supabase sync error:', err);
+      }
+    }
+
+    try {
+      const { error } = await supabase.from('instrument_evaluations').upsert(supabaseData, { onConflict: 'id' });
+      if (error) {
+        console.error('Error saving evaluation to Supabase:', error, error.details);
+        // No se pierde: queda en la cola con el mismo formato que usa Supabase.
         addPendingWrite('instrument_evaluations', [supabaseData]);
         setSyncStatus('error');
         notifySaveError('instrument_evaluations');
+      } else {
+        clearPendingWrite('instrument_evaluations', [newEvaluation.id]);
+        markSynced('instrument_evaluations', [newEvaluation.id]);
+        sendBroadcast('instrument_evaluations', 'INSERT', newEvaluation);
       }
+    } catch (err) {
+      console.error('Supabase sync error:', err);
+      addPendingWrite('instrument_evaluations', [supabaseData]);
+      setSyncStatus('error');
+      notifySaveError('instrument_evaluations');
     }
   };
 
