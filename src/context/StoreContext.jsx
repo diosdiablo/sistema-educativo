@@ -209,6 +209,8 @@ export const StoreProvider = ({ children }) => {
     setPendingCount(n);
   };
   const addPendingWrite = (table, rows) => {
+    // El historial de accesos no se encola: se escribe con bestEffortSync.
+    if (table === 'login_history') return;
     const map = getPendingWrites();
     if (!map[table]) map[table] = {};
     (rows || []).forEach(row => { if (row && row.id) map[table][row.id] = row; });
@@ -1233,12 +1235,29 @@ useEffect(() => {
       });
   }, [syncToSupabase]);
 
+  // Cambios de "historial de accesos": si fallan no se encolan. Es metadata
+  // de auditoria, no trabajo del usuario; encolarlos dejaba un aviso eterno
+  // porque al cerrar sesion ya no hay token para reintentar.
+  const bestEffortSync = useCallback((table, data) => {
+    if (!isOnline || !data || data.length === 0) return;
+    syncToSupabase(table, data, true)
+      .catch(err => console.warn(`No se pudo registrar en ${table}:`, err?.message || err));
+  }, [isOnline, syncToSupabase]);
+
   // Reintenta todo lo pendiente (upserts y borrados). Se llama al recuperar
   // la conexion, al volver a iniciar sesion y desde el boton "Reintentar".
   const retryPendingWrites = useCallback(async () => {
     if (!isOnline) return { ok: 0, fail: 0 };
     let ok = 0;
     let fail = 0;
+
+    // Limpieza: versiones anteriores encolaban el historial de accesos y al
+    // cerrar sesión ya no había token para reintentarlo (aviso eterno).
+    const stale = getPendingWrites();
+    if (stale.login_history) {
+      delete stale.login_history;
+      persistPending();
+    }
 
     for (const [table, rowsMap] of Object.entries(getPendingWrites())) {
       const rows = Object.values(rowsMap || {});
@@ -1394,43 +1413,42 @@ useEffect(() => {
       delete entryForSupabase.logoutAt;
       setLoginHistory(prev => [entry, ...prev]);
       sessionStorage.setItem('edu_current_login_entry', entry.id);
-      safeSync('login_history', [entryForSupabase]);
+      bestEffortSync('login_history', [entryForSupabase]);
       return true;
     }
     return false;
   };
 
-  const logout = () => {
+  const logout = async () => {
     if (currentUser) {
       const logoutAt = new Date().toISOString();
       const entryId = sessionStorage.getItem('edu_current_login_entry');
       if (entryId) {
-        setLoginHistory(prev => prev.map(entry => {
-          if (entry.id === entryId) {
-            const loginTime = new Date(entry.loginAt).getTime();
-            const logoutTime = new Date(logoutAt).getTime();
-            const durationMs = logoutTime - loginTime;
-            const duration = Math.round(durationMs / 60000);
-            const updated = { ...entry, logoutAt, duration };
-            const updatedForSupabase = {
-              ...updated,
-              user_id: updated.userId,
-              user_name: updated.userName,
-              login_at: updated.loginAt,
-              logout_at: updated.logoutAt
-            };
-            delete updatedForSupabase.userId;
-            delete updatedForSupabase.userName;
-            delete updatedForSupabase.loginAt;
-            delete updatedForSupabase.logoutAt;
-            if (isOnline) {
-              safeSync('login_history', [updatedForSupabase]);
-            }
-            return updated;
-          }
-          return entry;
-        }));
+        // Se busca la entrada fuera del updater: escribir en Supabase dentro
+        // de `setLoginHistory` corría después de `signOutNow()` y sin token.
+        const entry = (loginHistory || []).find(e => e.id === entryId);
         sessionStorage.removeItem('edu_current_login_entry');
+        if (entry) {
+          const loginTime = new Date(entry.loginAt).getTime();
+          const logoutTime = new Date(logoutAt).getTime();
+          const duration = Math.round((logoutTime - loginTime) / 60000);
+          setLoginHistory(prev => prev.map(e => e.id === entryId ? { ...e, logoutAt, duration } : e));
+          if (isOnline) {
+            // Se espera la escritura, pero sin demorar el cierre de sesión.
+            await Promise.race([
+              bestEffortSync('login_history', [{
+                id: entry.id,
+                user_id: entry.userId,
+                user_name: entry.userName,
+                username: entry.username,
+                login_at: entry.loginAt,
+                logout_at: logoutAt,
+                duration
+              }]),
+              new Promise(resolve => setTimeout(resolve, 1500))
+            ]);
+          }
+        }
       }
     }
     setCurrentUser(null);
@@ -1944,7 +1962,7 @@ useEffect(() => {
       logout_at: entry.logoutAt
     };
     setLoginHistory(prev => [entry, ...prev]);
-    safeSync('login_history', [entryForSupabase]);
+    bestEffortSync('login_history', [entryForSupabase]);
     sessionStorage.setItem('edu_current_login_entry', entry.id);
   };
 
