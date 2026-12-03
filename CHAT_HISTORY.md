@@ -80,6 +80,60 @@ Pendiente para cerrar el paso 2:
    - Bug arreglado: la ruta de refresco de perfil volvía a poner el rol crudo de la base (`"Docente"`), deshaciendo `normalizeRole`; ahora normaliza también ahí.
 5. Falta: cargar `SUPABASE_SERVICE_ROLE_KEY` en Vercel, commitear y desplegar.
 
+### Desplegado el paso 2 — 2026-12-02
+
+- Commit **`6bedbf6`** (`feat(auth): login real con Supabase Auth...`) pusheado a `main`. El rework paralelo se revirtió para el commit y se restauró después desde `%TEMP%\opencode\rework_backup_20261202_b`.
+- Se quitó del `CHAT_HISTORY` la contraseña temporal de `fcanevaro` (no se commitea texto plano de credenciales). **Hay que cambiarla desde Usuarios**: la temporal se pasó por chat.
+- `scripts/check-env.cjs` ahora avisa si falta `SUPABASE_SERVICE_ROLE_KEY` (indica que la gestión de usuarios queda degradada).
+- **Causa de "no puedo entrar en la app"**: producción seguía con el código viejo, que comparaba contra `users.password`, y la migración ya había vaciado esa columna. El personal no podía entrar en producción (los padres sí, porque usan solo DNI).
+- Verificación en `https://sistema-educativo-olive.vercel.app` tras el deploy:
+  - `/api/login` → **405** (la función ya no existe; antes daba 400).
+  - Bundle nuevo `index-C6smKDxI.js`; `StoreContext-CA_TrGbk.js` contiene `portalagro.local`, `/api/staff`, `signInWithPassword` y **no** contiene `/api/login` ni `guestLogin`.
+  - `/api/staff` sin token → `{"error":"Falta SUPABASE_SERVICE_ROLE_KEY en el servidor (Vercel > Environment Variables)"}` (la función corre; falta la env var).
+- Pendiente: `SUPABASE_SERVICE_ROLE_KEY` en Vercel + redeploy (las env vars solo aplican a deploys nuevos). Mientras falte, el login funciona pero no se pueden crear/borrar usuarios ni cambiar contraseñas.
+
+#### Cierre del despliegue
+
+- `SUPABASE_SERVICE_ROLE_KEY` cargada en Vercel (**Production**, marcada como *sensitive*) usando la CLI (`vercel env add`) con el valor leído del `.env` local; a Preview no se pudo agregar de forma no interactiva (pide rama de git) y no hace falta.
+- Redeploy de producción vía `vercel redeploy <deployment> --target production` → nuevo deploy `sistema-educativo-9lkt7iur4`, alias `https://sistema-educativo-olive.vercel.app`.
+- Verificación end-to-end **contra producción**:
+  - `/api/staff` sin token → `401 {"error":"Sin sesión"}` (antes 500 por falta de la key).
+  - login `admin` → OK; crear usuario → 200; el usuario nuevo **inicia sesión** → OK; ese usuario intenta borrar → **403**; `admin` borra → 200; sin restos en `users`.
+  - `/api/login` sigue en 405 (función eliminada) y `/` responde 200.
+- Nota operativa: la CLI de Vercel quedó autenticada en esta máquina (device flow) y el proyecto está vinculado en `.vercel/project.json`.
+
+#### Verificación posterior del usuario (2026-12-02)
+
+- El usuario entró a producción con `admin` y cambió la contraseña de `jmartel` desde la app. Verificado en la base:
+  - `jmartel`: `auth_id` OK, `password` vacío, `force_logout=false`, cuenta de Auth con `email_confirmed_at` y `updated_at` = momento del cambio (19:38 UTC).
+  - El rol de `jmartel` quedó guardado como `teacher` (antes `"Docente"`); `normalizeRole` cubre ambos formatos.
+  - Las 3 filas de `users` siguen con `password` vacío: nadie depende ya de la columna vieja.
+- Con esto el paso 2 queda **cerrado y en producción**. Siguiente: paso 3 (RLS por rol + RPC para padres por DNI).
+
+#### Backup previo al paso 3 (2026-12-02)
+
+- Backup **completo** de las 20 tablas reales de la base (listadas desde el esquema de PostgREST, no de memoria) en `%TEMP%\opencode\backup-completo-2026-12-02T19-42-37-140Z` (un `.json` por tabla + `_meta.json` con los conteos).
+- Conteo base (2909 filas): students 191 · instrument_evaluations 2395 · attendance 90 · events 58 · chat_messages 8 · instruments 37 · schedule 28 · classes 21 · subjects 12 · login_history 51 · planning_documents 5 · period_dates 4 · profiles 3 · users 3 · push_subscriptions 1 · curriculum 1 · grades 1 · behavior 0 · diagnostic_evaluations 0 · learning_sessions 0.
+- El paso 3 **no borra datos**: RLS solo cambia permisos (`ENABLE ROW LEVEL SECURITY`, `CREATE/DROP POLICY`, funciones). Cero `DELETE`/`DROP TABLE`/`TRUNCATE`.
+- Regla de seguridad para el paso 3: ejecutar el mismo conteo de las 20 tablas antes y después y comparar; si cambia alguna fila, se revierte.
+
+#### Paso 3 implementado (código, 2026-12-03)
+
+- `migrations/002_rls.sql` (nuevo, va en una sola transacción `BEGIN/COMMIT`):
+  - borra todas las políticas viejas y habilita RLS en las 20 tablas;
+  - `is_staff()`, `is_admin()`, `is_teacher_or_admin()` + `clear_force_logout()`;
+  - lectura para todo el personal autenticado; escritura según la misma matriz que la UI (admin todo · teacher académicas · assistant asistencia/conducta/horario/chat · estudiantes: docente carga, solo admin borra · clases/asignaturas/currícula/fechas/perfiles: solo admin);
+  - `users`: solo admin escribe, pero cada uno puede actualizar su fila y un trigger (`users_guard_self_update`) impide que se cambie rol/asignaciones/auth_id a sí mismo;
+  - `login_history` y `push_subscriptions`: cada uno lo suyo (`OR is_admin()` para el modo reparación);
+  - `parent_login(dni)` (valida + registra el acceso) y `parent_portal(dni)` (devuelve únicamente los hijos de ese DNI, con la asistencia recortada al alumno);
+  - `anon` sin acceso a tablas; solo puede ejecutar esas dos funciones.
+- `migrations/002_rls_rollback.sql` (nuevo): desactiva RLS y borra el trigger; no toca datos.
+- `src/lib/parentPortal.js` (nuevo): `requestParentLogin` / `loadParentPortal` (RPC) + normalización al formato que ya usa el panel.
+- `ParentLogin.jsx`: valida por RPC y, si la función todavía no existe, cae al camino anterior (así se puede desplegar antes de activar RLS).
+- `ParentDashboard.jsx`: pide los datos por RPC y usa el store solo como respaldo; muestra "Cargando..." mientras llega.
+- `StoreContext.jsx`: limpia `force_logout` por RPC (con respaldo a la escritura directa).
+- Orden elegido para no romper el portal: **desplegar el frontend primero** (sigue usando las tablas) y activar RLS después.
+
 Notas para el paso 3: RLS sigue abierta (`USING (true)`), así que la anon key todavía lee/escribe todo; los padres siguen entrando solo con DNI; `force_logout` ya no invalida sesiones de Auth (hay que usar `admin.signOut` o revocar tokens).
 
 ### Decisión de rumbo (2026-12-02)

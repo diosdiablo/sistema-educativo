@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { normalizeDni } from '../utils/dni';
+import { requestParentLogin } from '../lib/parentPortal';
 import { Users, ArrowRight, AlertCircle } from 'lucide-react';
 import Logo from '../assets/logo.png';
 
@@ -10,16 +11,43 @@ export default function ParentLogin() {
   const { students, recordParentLogin } = useStore();
   const [dni, setDni] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     const cleanDni = normalizeDni(dni);
     if (!cleanDni) { setError('Ingresa tu DNI'); return; }
-    const hijos = students.filter(s => normalizeDni(s.guardianDni) === cleanDni || normalizeDni(s.guardian_dni) === cleanDni);
-    if (hijos.length === 0) { setError('No se encontraron hijos con ese DNI'); return; }
+
+    setLoading(true);
+    let hijos = [];
+    let usedServer = false;
+
+    try {
+      // El servidor valida el DNI y registra el acceso.
+      const result = await requestParentLogin(cleanDni);
+      usedServer = true;
+      if (!result?.ok) {
+        setError('No se encontraron hijos con ese DNI');
+        setLoading(false);
+        return;
+      }
+      hijos = result.children || [];
+    } catch {
+      // Antes de que exista la funcion en la base (o si falla), se valida
+      // con la lista que la app ya tiene cargada.
+      hijos = students.filter(s => normalizeDni(s.guardianDni) === cleanDni || normalizeDni(s.guardian_dni) === cleanDni);
+    }
+
+    if (hijos.length === 0) {
+      setError('No se encontraron hijos con ese DNI');
+      setLoading(false);
+      return;
+    }
+
     sessionStorage.setItem('edu_parent_dni', cleanDni);
-    recordParentLogin(cleanDni);
+    if (!usedServer) recordParentLogin(cleanDni);
+    setLoading(false);
     navigate('/parent/dashboard');
   };
 
@@ -90,14 +118,15 @@ export default function ParentLogin() {
             }} size={18} />
           </div>
 
-          <button type="submit" className="btn-primary" style={{
+          <button type="submit" className="btn-primary" disabled={loading} style={{
             display: 'flex', justifyContent: 'center', alignItems: 'center',
             gap: '0.5rem', width: '100%', padding: '0.775rem',
             marginTop: '0.5rem',
             borderRadius: '24px',
-            fontSize: '0.95rem'
+            fontSize: '0.95rem',
+            opacity: loading ? 0.7 : 1
           }}>
-            Consultar
+            {loading ? 'Consultando...' : 'Consultar'}
             <ArrowRight size={18} />
           </button>
         </form>

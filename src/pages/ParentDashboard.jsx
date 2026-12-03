@@ -1,7 +1,8 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { useCurrentPeriod } from '../lib/useCurrentPeriod';
+import { loadParentPortal } from '../lib/parentPortal';
 import { normalizeDni } from '../utils/dni';
 import { LEVELS, statusForEntry } from '../utils/attendanceLevels';
 import { LogOut, GraduationCap, CalendarCheck, ChevronDown, BookOpen, Target, ArrowLeft, User, ThumbsUp, ThumbsDown } from 'lucide-react';
@@ -21,10 +22,30 @@ const gradeLabel = (g) => GRADE_LABEL[g] || '';
 
 export default function ParentDashboard() {
   const navigate = useNavigate();
-  const { students, grades, attendance, subjects, classes, behavior, instrumentEvaluations, instruments, periodDates } = useStore();
+  const store = useStore();
   const parentDni = sessionStorage.getItem('edu_parent_dni');
+  const [portalData, setPortalData] = useState(null);
+  const [portalLoading, setPortalLoading] = useState(true);
   const [selectedStudentIdx, setSelectedStudentIdx] = useState(0);
   const [view, setView] = useState('grades');
+
+  // El portal de padres pide solo los datos de sus hijos al servidor.
+  // Si esa función todavía no existe en la base, se usa lo que ya está
+  // cargado en el store (camino anterior).
+  useEffect(() => {
+    let alive = true;
+    if (!parentDni) { setPortalLoading(false); return; }
+    loadParentPortal(parentDni)
+      .then((data) => { if (alive) { setPortalData(data); setPortalLoading(false); } })
+      .catch(() => { if (alive) setPortalLoading(false); });
+    return () => { alive = false; };
+  }, [parentDni]);
+
+  const {
+    students, grades, attendance, subjects, classes, behavior,
+    instrumentEvaluations, instruments, periodDates
+  } = portalData || store;
+
   const [selectedPeriod, setSelectedPeriod] = useCurrentPeriod(periodDates, { fallback: 0, zeroIndexed: true });
 
   const children = useMemo(() => {
@@ -104,6 +125,14 @@ export default function ParentDashboard() {
     sessionStorage.removeItem('edu_parent_dni');
     navigate('/parent');
   };
+
+  if (portalLoading && !portalData && (students?.length ?? 0) === 0) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', padding: '1rem', background: 'var(--surface-muted)' }}>
+        <div style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>Cargando...</div>
+      </div>
+    );
+  }
 
   if (!parentDni || children.length === 0) {
     return (

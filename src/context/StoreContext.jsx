@@ -1151,8 +1151,18 @@ useEffect(() => {
     if (loggedInUser) {
       setUsers(prev => prev.map(u => u.id === loggedInUser.id ? { ...u, force_logout: false } : u));
       if (isOnline) {
-        supabase.from('users').update({ force_logout: false }).eq('id', loggedInUser.id)
-          .then(({ error }) => { if (error) console.warn('force_logout clear:', error.message); })
+        // Con RLS activo, un docente no puede escribir en `users`; el servidor
+        // limpia la marca con una funcion acotada. Si la funcion todavia no
+        // existe (base sin el paso 3), se usa la via directa de antes.
+        supabase.rpc('clear_force_logout')
+          .then(({ error }) => {
+            if (!error) return;
+            supabase.from('users').update({ force_logout: false }).eq('id', loggedInUser.id)
+              .then(({ error: fallbackError }) => {
+                if (fallbackError) console.warn('force_logout clear:', fallbackError.message);
+              })
+              .catch(err => console.warn('force_logout clear:', err.message));
+          })
           .catch(err => console.warn('force_logout clear:', err.message));
       }
       const entry = {
