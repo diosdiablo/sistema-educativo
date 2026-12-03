@@ -162,6 +162,39 @@ Notas para el paso 3: RLS ya está activa; la anon key solo puede ejecutar `pare
 4. Si se recrea el proyecto de Supabase desde cero, ejecutar en orden `migrations/001_auth.sql` y `migrations/002_rls.sql` (ambos idempotentes en lo posible). `002_rls_rollback.sql` desactiva RLS sin tocar datos.
 5. El rework paralelo (`BoletaNotas.jsx`, `Schedule.jsx`, `supabase-schema.sql`, generador de horarios) **sigue sin commitear** y no se tocó.
 
+#### Paso 5, tanda corta (2026-12-03)
+
+Objetivo: que un guardado que falla **no se pierda en silencio**. Sin SQL, sin tocar datos.
+
+Problemas cerrados:
+
+1. **Escrituras sin `await`/`catch`** (12 llamadas): ahora pasan por `safeSync`, que nunca rechaza la promesa, deja la fila en una cola persistente y avisa una sola vez cada 20 s.
+2. **Borrados falsos**: `deleteFromSupabase` ahora mira `error` de la respuesta (`delete()` no lanza). Si falla, encola el borrado y devuelve `false`.
+3. **Carga completa que pisaba cambios locales**: `setMerged` conserva las filas que no estaban confirmadas en Supabase (`edu_synced_ids`) en vez de reemplazar todo el array.
+4. **Asistencia**: `persistAttendanceRow` ya no lanza; si falla, la fila queda encolada. El reintento de asistencia usa la RPC `merge_attendance` **antes** de saber si existe (el reintento puede correr antes de la primera carga) y solo cae al upsert si la función no está instalada.
+
+Detalles de implementación (`src/context/StoreContext.jsx`, `src/App.jsx`):
+
+- Cola en `localStorage`: `edu_pending_writes` (`{tabla: {id: fila}}`) y `edu_pending_deletes` (`{tabla: {id: fecha}}`). `pendingCount` se inicializa leyendo esas claves, así el aviso sobrevive un recargado.
+- `retryPendingWrites()` reintenta todo: al iniciar sesión, al evento `online` y desde el botón. La asistencia se re-mezcla por alumno.
+- `App.jsx`: banner fijo abajo a la izquierda con "N cambios sin guardar", "Están en este equipo y se reintentan solos" y botón **Reintentar**.
+- **Orden de providers corregido**: `ToastProvider` ahora envuelve a `StoreProvider` (antes era al revés, así que `useToast()` dentro del store devolvía `undefined` y los avisos no se veían).
+- `syncToSupabaseManual` ahora informa los errores reales y, si todo subió, limpia la cola; la pista de RLS menciona roles en vez de mandar a desactivar políticas.
+
+Verificación:
+
+- `npm run build` OK.
+- Producción contiene el código nuevo: `index-CBnj81At.js` incluye "cambios sin guardar"/"Reintentar" y `StoreContext-DRxFrH6q.js` incluye "No se pudo guardar en"/`edu_pending_writes`.
+- Navegador en producción: login `admin` → dashboard, **consola sin errores**; sesión cerrada al terminar.
+- Prueba del mecanismo: se inyectó a mano una fila pendiente de una tabla inexistente → banner "1 cambio sin guardar"; tras recargar seguía; al pulsar **Reintentar** el servidor la rechazó y la fila **quedó en la cola** (no se perdió). Cola limpiada y verificada vacía después.
+- **Ojo para futuras sesiones**: el hash del `dist` local no coincide con el de Vercel (distinto entorno de build). Para saber si un deploy está al día hay que comparar **contenido** del bundle, no el nombre del archivo.
+
+Commit `5cec95b` pusheado a `main`. Vercel desplegó solo (`sistema-educativo-otx1udfen`, Ready) y además se promovió un deploy manual del mismo commit (`dmj179enr`) para forzar el alias; ambos con el mismo contenido. El rework paralelo siguió sin commitear.
+
+Pendiente de esta tanda (la "grande", necesita SQL nuevo y aprobación):
+
+- `instrument_evaluations` sigue siendo "gana el último": el `upsert` manda la fila entera. Dos docentes editando la misma evaluación → se pierde una. Falta la RPC `merge_instrument_evaluation` (aditiva, no toca datos).
+
 ### Decisión de rumbo (2026-12-02)
 
 - Groq se deja como está por ahora (la función queda desplegada y sin key); **más adelante probablemente se elimine**. El foco pasa al objetivo real: que la app funcione con muchos usuarios concurrentes.
