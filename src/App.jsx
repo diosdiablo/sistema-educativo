@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Users, CalendarCheck, GraduationCap, BookOpen, Layers, LogOut, UserCog, ClipboardCheck, FileText, Clock, Settings as SettingsIcon, ClipboardList, Menu, X, FolderOpen, Calendar as CalendarIcon, Bell, BellRing, MessageCircle, ThumbsUp, Moon, Sun } from 'lucide-react';
+import { LayoutDashboard, Users, CalendarCheck, GraduationCap, BookOpen, Layers, LogOut, UserCog, ClipboardCheck, FileText, Clock, Settings as SettingsIcon, ClipboardList, Menu, X, FolderOpen, Calendar as CalendarIcon, Bell, BellRing, MessageCircle, ThumbsUp, Moon, Sun, RefreshCw, CloudOff } from 'lucide-react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import './App.css';
 import Logo from './assets/logo.png';
@@ -176,7 +176,8 @@ function Sidebar({ isOpen, onClose, darkMode, setDarkMode, bellBtnRef, toggleNot
 }
 
 function AppContent() {
-  const { currentUser, isLoading, notifications, markNotificationRead, deleteNotification } = useStore();
+  const { currentUser, isLoading, notifications, markNotificationRead, deleteNotification, pendingCount, retryPendingWrites } = useStore();
+  const [retrying, setRetrying] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showNotifs, setShowNotifs] = useState(false);
   const [notifPos, setNotifPos] = useState(null);
@@ -194,6 +195,11 @@ function AppContent() {
   }, [isLoading]);
 
   const unreadCount = notifications.filter(n => !(n.readBy || []).includes(currentUser?.id)).length;
+
+  const handleRetryPending = async () => {
+    setRetrying(true);
+    try { await retryPendingWrites(); } finally { setRetrying(false); }
+  };
 
   const toggleNotifs = (e) => {
     e.stopPropagation();
@@ -244,6 +250,34 @@ function AppContent() {
 
   return (
     <div className="app-container">
+      {pendingCount > 0 && (
+        <div style={{
+          position: 'fixed', left: '1rem', bottom: '1rem', zIndex: 9998,
+          display: 'flex', alignItems: 'center', gap: '0.65rem',
+          maxWidth: 'calc(100vw - 2rem)', padding: '0.65rem 0.8rem',
+          background: '#1f2937', color: '#fff', borderRadius: '10px',
+          boxShadow: '0 6px 20px rgba(0,0,0,0.25)', fontSize: '0.82rem'
+        }}>
+          <CloudOff size={20} style={{ flexShrink: 0, color: '#fbbf24' }} />
+          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
+            <strong>{pendingCount} {pendingCount === 1 ? 'cambio sin guardar' : 'cambios sin guardar'}</strong>
+            <span style={{ opacity: 0.75 }}>Están en este equipo y se reintentan solos.</span>
+          </div>
+          <button
+            onClick={handleRetryPending}
+            disabled={retrying}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0,
+              marginLeft: 'auto', padding: '0.35rem 0.6rem', borderRadius: '7px',
+              border: 'none', cursor: retrying ? 'wait' : 'pointer',
+              background: '#3b82f6', color: '#fff', fontSize: '0.78rem', fontWeight: 500
+            }}
+          >
+            <RefreshCw size={13} style={retrying ? { animation: 'spin 1s linear infinite' } : undefined} />
+            {retrying ? 'Reintentando…' : 'Reintentar'}
+          </button>
+        </div>
+      )}
       <div className="mobile-header">
         <button onClick={() => setSidebarOpen(true)}>
           <Menu size={24} />
@@ -380,11 +414,11 @@ function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
-        <StoreProvider>
-          <ToastProvider>
+        <ToastProvider>
+          <StoreProvider>
             <AppContent />
-          </ToastProvider>
-        </StoreProvider>
+          </StoreProvider>
+        </ToastProvider>
       </BrowserRouter>
     </ErrorBoundary>
   );

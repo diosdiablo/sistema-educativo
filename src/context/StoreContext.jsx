@@ -11,6 +11,7 @@ import {
   normalizeRole
 } from '../lib/auth';
 import { uploadDocFile, getDocFile, deleteDocFile } from '../lib/storage';
+import { useToast } from '../components/Toast';
 import { LEVELS } from '../utils/attendanceLevels';
 import { normalizeDni } from '../utils/dni';
 
@@ -118,6 +119,7 @@ const DEFAULT_PERIOD_DATES = {
 };
 
 export const StoreProvider = ({ children }) => {
+  const { addToast } = useToast() || {};
   const [isOnline] = useState(() => {
     const online = !!import.meta.env.VITE_SUPABASE_URL;
     console.log('isOnline:', online, '| VITE_SUPABASE_URL:', import.meta.env.VITE_SUPABASE_URL);
@@ -166,6 +168,85 @@ export const StoreProvider = ({ children }) => {
     (ids || []).forEach(id => { if (id) map[table][id] = 1; });
     persistSyncedIds();
   };
+
+  // --- Cola de cambios que no llegaron a Supabase --------------------------
+  // Nada se pierde en silencio: lo que falla queda guardado (memoria +
+  // localStorage) y se reintenta al volver la conexion o con "Reintentar".
+  const pendingWritesRef = useRef(null);
+  const pendingDeletesRef = useRef(null);
+  const [pendingCount, setPendingCount] = useState(() => {
+    try {
+      const w = JSON.parse(localStorage.getItem('edu_pending_writes')) || {};
+      const d = JSON.parse(localStorage.getItem('edu_pending_deletes')) || {};
+      return Object.values(w).reduce((acc, m) => acc + Object.keys(m || {}).length, 0)
+        + Object.values(d).reduce((acc, m) => acc + Object.keys(m || {}).length, 0);
+    } catch { return 0; }
+  });
+  const saveErrorToastRef = useRef(0);
+  const toastRef = useRef(null);
+
+  const getPendingWrites = () => {
+    if (!pendingWritesRef.current) {
+      try { pendingWritesRef.current = JSON.parse(localStorage.getItem('edu_pending_writes')) || {}; }
+      catch { pendingWritesRef.current = {}; }
+    }
+    return pendingWritesRef.current;
+  };
+  const getPendingDeletes = () => {
+    if (!pendingDeletesRef.current) {
+      try { pendingDeletesRef.current = JSON.parse(localStorage.getItem('edu_pending_deletes')) || {}; }
+      catch { pendingDeletesRef.current = {}; }
+    }
+    return pendingDeletesRef.current;
+  };
+  const persistPending = () => {
+    try { localStorage.setItem('edu_pending_writes', JSON.stringify(pendingWritesRef.current || {})); } catch {}
+    try { localStorage.setItem('edu_pending_deletes', JSON.stringify(pendingDeletesRef.current || {})); } catch {}
+    const writes = pendingWritesRef.current || {};
+    const deletes = pendingDeletesRef.current || {};
+    const n = Object.values(writes).reduce((acc, m) => acc + Object.keys(m || {}).length, 0)
+      + Object.values(deletes).reduce((acc, m) => acc + Object.keys(m || {}).length, 0);
+    setPendingCount(n);
+  };
+  const addPendingWrite = (table, rows) => {
+    const map = getPendingWrites();
+    if (!map[table]) map[table] = {};
+    (rows || []).forEach(row => { if (row && row.id) map[table][row.id] = row; });
+    persistPending();
+  };
+  const clearPendingWrite = (table, ids) => {
+    const map = getPendingWrites();
+    if (!map[table]) return;
+    (ids || []).forEach(id => { if (id) delete map[table][id]; });
+    if (Object.keys(map[table]).length === 0) delete map[table];
+    persistPending();
+  };
+  const addPendingDelete = (table, id) => {
+    if (!id) return;
+    const map = getPendingDeletes();
+    if (!map[table]) map[table] = {};
+    map[table][id] = Date.now();
+    persistPending();
+  };
+  const clearPendingDelete = (table, id) => {
+    const map = getPendingDeletes();
+    if (!map[table]) return;
+    delete map[table][id];
+    if (Object.keys(map[table]).length === 0) delete map[table];
+    persistPending();
+  };
+  // Avisa una sola vez cada 20 s para no llenar la pantalla de toasts.
+  const notifySaveError = (table) => {
+    const now = Date.now();
+    if (now - saveErrorToastRef.current < 20000) return;
+    saveErrorToastRef.current = now;
+    try {
+      toastRef.current?.(`No se pudo guardar en "${table}". Tus cambios quedan guardados en este equipo y se reintentarán solos.`, 'error', 7000);
+    } catch {}
+  };
+  // `addToast` cambia de identidad en cada render; guardamos siempre el ultimo.
+  toastRef.current = addToast || null;
+
   const fetchAllIds = async (table, filter) => {
     const ids = [];
     const PAGE = 1000;
@@ -382,8 +463,18 @@ useEffect(() => {
         markSynced(table, normalized.map(item => item && item.id));
         setter(prev => upsertById(prev, normalized));
       } else {
+        // Antes de resetear, guardamos que ids ya estaban confirmados: las
+        // filas locales que NO estan ahi son cambios sin subir y no se pisan
+        // en una carga completa (antes se perdian).
+        const previouslySynced = { ...(getSyncedIds()[table] || {}) };
         resetSynced(table, normalized.map(item => item && item.id));
-        setter(normalized);
+        setter(prev => {
+          const serverIds = new Set(normalized.map(item => item && item.id));
+          const pendingLocal = (prev || []).filter(
+            item => item && item.id && !serverIds.has(item.id) && !previouslySynced[item.id]
+          );
+          return pendingLocal.length ? upsertById(normalized, pendingLocal) : normalized;
+        });
       }
     };
 
@@ -632,7 +723,7 @@ useEffect(() => {
       }
 
       if (!isDelta && !eventsData?.length && events.length > 0) {
-        await syncToSupabase('events', events, true);
+        await safeSync('events', events, true);
       }
 
       try {
@@ -1078,31 +1169,147 @@ useEffect(() => {
   }, [isOnline, prepareForSupabase]);
 
   const persistAttendanceRow = useCallback(async (row) => {
-    if (!isOnline || !row) return;
-    if (attendanceRpcAvailableRef.current) {
-      const { error } = await supabase.rpc('merge_attendance', {
-        p_id: row.id, p_date: row.date, p_records: row.records || {}
-      });
-      if (error) {
-        const err = new Error(`merge_attendance error: ${error.message}`);
-        console.error(err);
-        throw err;
+    if (!isOnline || !row) return true;
+    try {
+      if (attendanceRpcAvailableRef.current) {
+        const { error } = await supabase.rpc('merge_attendance', {
+          p_id: row.id, p_date: row.date, p_records: row.records || {}
+        });
+        if (error) throw new Error(`merge_attendance error: ${error.message}`);
+      } else {
+        await syncToSupabase('attendance', [row]);
       }
-      return;
+      clearPendingWrite('attendance', [row.id]);
+      return true;
+    } catch (err) {
+      // La asistencia no se pierde: queda en la cola y se reintenta.
+      console.error('No se pudo guardar la asistencia:', err?.message || err);
+      setSyncStatus('error');
+      addPendingWrite('attendance', [{ ...row }]);
+      notifySaveError('attendance');
+      return false;
     }
-    await syncToSupabase('attendance', [row]);
   }, [isOnline, syncToSupabase]);
 
   const deleteFromSupabase = useCallback(async (table, id) => {
-    if (!isOnline) return;
-    try {
-      await supabase.from(table).delete().eq('id', id);
-      unmarkSynced(table, [id]);
-      sendBroadcast(table, 'DELETE', { id });
-    } catch (err) {
-      console.error(`Error deleting from ${table}:`, err);
+    if (!isOnline) {
+      // Sin conexion: el borrado se encola y se aplica al volver.
+      addPendingDelete(table, id);
+      return false;
     }
+    // `.delete()` no lanza: el error viene en la respuesta.
+    const { error } = await supabase.from(table).delete().eq('id', id);
+    if (error) {
+      console.error(`Error deleting from ${table}:`, error.message || error);
+      setSyncStatus('error');
+      addPendingDelete(table, id);
+      notifySaveError(table);
+      return false;
+    }
+    clearPendingDelete(table, id);
+    unmarkSynced(table, [id]);
+    sendBroadcast(table, 'DELETE', { id });
+    return true;
   }, [isOnline]);
+
+  // Guarda en Supabase sin perder el cambio si falla: lo deja en la cola,
+  // avisa al usuario y lo reintenta despues. Nunca rechaza la promesa.
+  const safeSync = useCallback((table, data, options = {}) => {
+    const rows = (data || []).filter(Boolean);
+    if (rows.length === 0) return Promise.resolve(true);
+    // Acepta tanto `true` (skipBroadcast) como un objeto de opciones.
+    const skipBroadcast = typeof options === 'boolean' ? options : !!options.skipBroadcast;
+    return syncToSupabase(table, rows, skipBroadcast)
+      .then(() => {
+        clearPendingWrite(table, rows.map(row => row.id));
+        return true;
+      })
+      .catch((err) => {
+        console.error(`No se pudo guardar en ${table}:`, err?.message || err);
+        setSyncStatus('error');
+        addPendingWrite(table, rows);
+        notifySaveError(table);
+        return false;
+      });
+  }, [syncToSupabase]);
+
+  // Reintenta todo lo pendiente (upserts y borrados). Se llama al recuperar
+  // la conexion, al volver a iniciar sesion y desde el boton "Reintentar".
+  const retryPendingWrites = useCallback(async () => {
+    if (!isOnline) return { ok: 0, fail: 0 };
+    let ok = 0;
+    let fail = 0;
+
+    for (const [table, rowsMap] of Object.entries(getPendingWrites())) {
+      const rows = Object.values(rowsMap || {});
+      if (rows.length === 0) continue;
+      try {
+        if (table === 'attendance') {
+          // La asistencia se re-mezcla por alumno, no se pisa la fila entera.
+          // Se intenta la RPC aunque todavia no sepamos si existe (el reintento
+          // puede correr antes de la primera carga); el upsert queda como
+          // respaldo solo si la funcion no esta instalada.
+          for (const row of rows) {
+            const { error: rpcError } = await supabase.rpc('merge_attendance', {
+              p_id: row.id, p_date: row.date, p_records: row.records || {}
+            });
+            let saved = false;
+            if (!rpcError) {
+              attendanceRpcAvailableRef.current = true;
+              clearPendingWrite('attendance', [row.id]);
+              saved = true;
+            } else if (rpcError.code === 'PGRST202' || rpcError.code === '42883') {
+              saved = await persistAttendanceRow(row);
+            } else {
+              console.error('Reintento de asistencia fallido:', rpcError.message || rpcError);
+            }
+            if (saved) ok += 1; else fail += 1;
+          }
+          continue;
+        }
+        await syncToSupabase(table, rows, true);
+        clearPendingWrite(table, rows.map(row => row.id));
+        ok += rows.length;
+      } catch (err) {
+        console.error(`Reintento fallido en ${table}:`, err?.message || err);
+        fail += rows.length;
+      }
+    }
+
+    for (const [table, idsMap] of Object.entries(getPendingDeletes())) {
+      for (const id of Object.keys(idsMap || {})) {
+        try {
+          const { error } = await supabase.from(table).delete().eq('id', id);
+          if (error) {
+            console.error(`Reintento de borrado fallido en ${table}:`, error.message || error);
+            fail += 1;
+            continue;
+          }
+          unmarkSynced(table, [id]);
+          clearPendingDelete(table, id);
+          ok += 1;
+        } catch (err) {
+          console.error(`Reintento de borrado fallido en ${table}:`, err?.message || err);
+          fail += 1;
+        }
+      }
+    }
+
+    setSyncStatus(fail > 0 ? 'error' : 'synced');
+    if (ok > 0 && fail === 0) {
+      try { toastRef.current?.(`Se guardaron ${ok} ${ok === 1 ? 'cambio' : 'cambios'} pendientes.`, 'success', 4000); } catch {}
+    }
+    return { ok, fail };
+  }, [isOnline, syncToSupabase, persistAttendanceRow]);
+
+  // Al recuperar la conexion (o al iniciar sesion) se reintenta lo pendiente.
+  useEffect(() => {
+    if (!isOnline || !currentUser?.id) return;
+    retryPendingWrites();
+    const onOnline = () => retryPendingWrites();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [isOnline, currentUser?.id, retryPendingWrites]);
 
   const normalizeAssignments = useCallback((assignments) => {
     if (!Array.isArray(assignments)) return [];
@@ -1187,7 +1394,7 @@ useEffect(() => {
       delete entryForSupabase.logoutAt;
       setLoginHistory(prev => [entry, ...prev]);
       sessionStorage.setItem('edu_current_login_entry', entry.id);
-      syncToSupabase('login_history', [entryForSupabase]);
+      safeSync('login_history', [entryForSupabase]);
       return true;
     }
     return false;
@@ -1217,7 +1424,7 @@ useEffect(() => {
             delete updatedForSupabase.loginAt;
             delete updatedForSupabase.logoutAt;
             if (isOnline) {
-              syncToSupabase('login_history', [updatedForSupabase]);
+              safeSync('login_history', [updatedForSupabase]);
             }
             return updated;
           }
@@ -1242,7 +1449,7 @@ useEffect(() => {
       return updated;
     });
     try {
-      await syncToSupabase('students', [newStudent]);
+      await safeSync('students', [newStudent]);
     } catch (err) {
       console.error('Error syncing student to Supabase:', err);
     }
@@ -1255,7 +1462,7 @@ useEffect(() => {
       localStorage.setItem('edu_students', JSON.stringify(updated));
       return updated;
     });
-    syncToSupabase('students', [{ id, ...updates }]);
+    safeSync('students', [{ id, ...updates }]);
   };
 
   const deleteStudent = (id) => {
@@ -1274,14 +1481,14 @@ useEffect(() => {
       localStorage.setItem('edu_students', JSON.stringify(updated));
       return updated;
     });
-    await syncToSupabase('students', newStudents, true);
+    await safeSync('students', newStudents, true);
     return newStudents.length;
   };
 
   const addSubject = (subject) => {
     const newSubject = { ...subject, id: generateId() };
     setSubjects(prev => [...prev, newSubject]);
-    syncToSupabase('subjects', [newSubject]);
+    safeSync('subjects', [newSubject]);
   };
 
   const deleteSubject = (id) => {
@@ -1296,7 +1503,7 @@ useEffect(() => {
         s.id === subjectId ? { ...s, competencies: [...(s.competencies || []), newCompetency] } : s
       );
       const subject = updated.find(s => s.id === subjectId);
-      if (subject) syncToSupabase('subjects', [subject]);
+      if (subject) safeSync('subjects', [subject]);
       return updated;
     });
   };
@@ -1307,7 +1514,7 @@ useEffect(() => {
         s.id === subjectId ? { ...s, competencies: s.competencies.filter(c => c.id !== competencyId) } : s
       );
       const subject = updated.find(s => s.id === subjectId);
-      if (subject) syncToSupabase('subjects', [subject]);
+      if (subject) safeSync('subjects', [subject]);
       return updated;
     });
   };
@@ -1315,7 +1522,7 @@ useEffect(() => {
   const addClass = (cls) => {
     const newClass = { ...cls, id: generateId() };
     setClasses(prev => sortClassesByName([...prev, newClass]));
-    syncToSupabase('classes', [newClass]);
+    safeSync('classes', [newClass]);
   };
 
   const deleteClass = (id) => {
@@ -1334,7 +1541,7 @@ useEffect(() => {
     const colors = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#ef4444', '#06b6d4', '#84cc16', '#f97316', '#ec4899'];
     setClasses(prev => {
       const updated = prev.map((c, i) => ({ ...c, color: colors[i % colors.length] }));
-      syncToSupabase('classes', updated);
+      safeSync('classes', updated);
       return updated;
     });
   };
@@ -1511,7 +1718,7 @@ useEffect(() => {
       const id = existing?.id || gradeKey(studentId, subject, competencyId, period);
       if (existing) {
         const updated = { ...existing, id, score, conclusion };
-        syncToSupabase('grades', [updated]);
+        safeSync('grades', [updated]);
         return prev.map(g =>
           (g.studentId === studentId && g.subject === subject && g.competencyId === competencyId && g.period === period)
             ? updated
@@ -1519,7 +1726,7 @@ useEffect(() => {
         );
       }
       const newGrade = { id, studentId, subject, competencyId, period, score, conclusion };
-      syncToSupabase('grades', [newGrade]);
+      safeSync('grades', [newGrade]);
       return [...prev, newGrade];
     });
   };
@@ -1549,7 +1756,7 @@ useEffect(() => {
     const newInstrument = { ...instrument, id: generateId(), userId: instrument.userId };
     setInstruments(prev => [...prev, newInstrument]);
     try {
-      await syncToSupabase('instruments', [newInstrument]);
+      await safeSync('instruments', [newInstrument]);
     } catch (err) {
       console.error('Error syncing instrument to Supabase:', err);
     }
@@ -1559,7 +1766,7 @@ useEffect(() => {
   const updateInstrument = async (id, updates) => {
     setInstruments(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
     try {
-      await syncToSupabase('instruments', [{ id, ...updates }]);
+      await safeSync('instruments', [{ id, ...updates }]);
     } catch (err) {
       console.error('Error syncing instrument update to Supabase:', err);
     }
@@ -1732,14 +1939,14 @@ useEffect(() => {
       logout_at: entry.logoutAt
     };
     setLoginHistory(prev => [entry, ...prev]);
-    syncToSupabase('login_history', [entryForSupabase]);
+    safeSync('login_history', [entryForSupabase]);
     sessionStorage.setItem('edu_current_login_entry', entry.id);
   };
 
   const updatePeriodDates = (periodId, dates) => {
     setPeriodDates(prev => {
       const updated = { ...prev, [periodId]: dates };
-      syncToSupabase('period_dates', [{ id: periodId, start_date: dates.start, end_date: dates.end }]);
+      safeSync('period_dates', [{ id: periodId, start_date: dates.start, end_date: dates.end }]);
       return updated;
     });
   };
@@ -1747,7 +1954,7 @@ useEffect(() => {
   const saveDiagnosticEvaluation = (evaluation) => {
     const newEvaluation = { ...evaluation, id: generateId(), createdAt: new Date().toISOString() };
     setDiagnosticEvaluations(prev => [...prev, newEvaluation]);
-    syncToSupabase('diagnostic_evaluations', [newEvaluation]);
+    safeSync('diagnostic_evaluations', [newEvaluation]);
     return newEvaluation;
   };
 
@@ -1792,7 +1999,7 @@ useEffect(() => {
           uploaded_by: newDoc.uploadedBy,
           uploaded_at: newDoc.uploadedAt
         };
-        await syncToSupabase('planning_documents', [supabaseDoc]);
+        await safeSync('planning_documents', [supabaseDoc]);
       } catch (err) {
         console.error('Error syncing planning doc to Supabase:', err);
       }
@@ -1813,7 +2020,7 @@ useEffect(() => {
     try {
       if (!isOnline) return;
       const storagePath = await uploadDocFile(table, id, fileData);
-      await syncToSupabase(table, [{
+      await safeSync(table, [{
         id,
         storage_path: storagePath,
         file_data: storagePath ? null : fileData
@@ -1858,7 +2065,7 @@ useEffect(() => {
           uploaded_by: newSession.uploadedBy,
           uploaded_at: newSession.uploadedAt
         };
-        await syncToSupabase('learning_sessions', [supabaseSession]);
+        await safeSync('learning_sessions', [supabaseSession]);
       } catch (err) {
         console.error('Error syncing learning session to Supabase:', err);
       }
@@ -1962,18 +2169,21 @@ useEffect(() => {
       .catch(err => ({ table: t.name, status: 'error', error: err.message })));
     for (const row of attendance) {
       promises.push(persistAttendanceRow(row)
-        .then(() => ({ table: 'attendance', status: 'ok' }))
-        .catch(err => ({ table: 'attendance', status: 'error', error: err.message })));
+        .then((ok) => ({ table: 'attendance', status: ok ? 'ok' : 'error', error: ok ? undefined : 'no se pudo guardar' })));
     }
     const results = await Promise.allSettled(promises);
     const errors = results.map(r => r.value).filter(v => v?.status === 'error');
     if (errors.length > 0) {
       errors.forEach(e => console.error(`Error sync ${e.table}:`, e.error));
-      const rlsHint = errors.some(e => e.error?.includes?.('row-level security'))
-        ? '\n\n(Sugerencia: ve a Supabase Dashboard → Authentication → Policies y deshabilita RLS en las tablas que fallan)'
+      const rlsHint = errors.some(e => String(e.error || '').includes('row-level security'))
+        ? '\n\n(Sugerencia: revisá tu rol en Usuarios. Un docente no puede borrar alumnos ni crear grados; el auxiliar no puede tocar notas.)'
         : '';
       alert(`Error en:\n${errors.map(e => `- ${e.table}: ${e.error}`).join('\n')}${rlsHint}`);
     } else {
+      // Todo subio: la cola de cambios pendientes ya esta reflejada en la base.
+      pendingWritesRef.current = {};
+      persistPending();
+      if (Object.keys(getPendingDeletes()).length > 0) await retryPendingWrites();
       alert(`✓ Todos los datos sincronizados (${tables.length + 1} tablas)`);
     }
   }, [isOnline, students, subjects, classes, grades, instruments, instrumentEvaluations, schedule, diagnosticEvaluations, periodDates, events, loginHistory, planningDocuments, behavior, attendance, syncToSupabase, persistAttendanceRow]);
@@ -2046,7 +2256,7 @@ useEffect(() => {
     const newEvent = { ...event, id: generateId(), created_at: new Date().toISOString() };
     setEvents(prev => [...prev, newEvent]);
     try {
-      await syncToSupabase('events', [newEvent]);
+      await safeSync('events', [newEvent]);
     } catch (err) {
       console.error('Error syncing event to Supabase:', err);
     }
@@ -2065,7 +2275,7 @@ useEffect(() => {
   const updateEvent = async (id, updates) => {
     setEvents(prev => prev.map(e => e.id === id ? { ...e, ...updates } : e));
     try {
-      await syncToSupabase('events', [{ id, ...updates }]);
+      await safeSync('events', [{ id, ...updates }]);
     } catch (err) {
       console.error('Error syncing event update to Supabase:', err);
     }
@@ -2084,7 +2294,7 @@ useEffect(() => {
       return [...prev, ...filtered];
     });
     try {
-      await syncToSupabase('events', newEvents, true);
+      await safeSync('events', newEvents, true);
       sendBroadcast('events', 'INSERT', { _batch: newEvents });
     } catch (err) {
       console.error('Error seeding events:', err);
@@ -2129,7 +2339,7 @@ useEffect(() => {
       createdAt: new Date().toISOString()
     };
     setBehavior(prev => [...prev, newRecord]);
-    syncToSupabase('behavior', [newRecord]);
+    safeSync('behavior', [newRecord]);
     return newRecord;
   };
 
@@ -2192,7 +2402,7 @@ useEffect(() => {
   }, [isGuest]);
 
   const baseValue = {
-    isOnline, isLoading, syncStatus,
+    isOnline, isLoading, syncStatus, pendingCount, retryPendingWrites,
     users, currentUser, login, logout, loginHistory,
     students, subjects, attendance, grades, classes,
     instruments, instrumentEvaluations, diagnosticEvaluations,
