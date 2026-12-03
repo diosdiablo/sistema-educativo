@@ -208,6 +208,21 @@ Pendiente de esta tanda (la "grande", necesita SQL nuevo y aprobación):
 
 Nota de operación: mientras se trabajaba, el colegio estaba usando la app (acceso de `jmartel` 17:33, evaluación creada 18:02). Los cambios se hicieron sin tocar datos ni cortar el servicio.
 
+#### Paso 5, tanda grande — concurrencia de notas (RPC 003)
+
+- Objetivo: que dos docentes que editan la misma evaluación **no se pisen** (hasta ahora ganaba el último `upsert`).
+- Diseño: `merge_instrument_evaluation(p_id, p_patch, p_expected_updated_at)` — bloquea la fila con `SELECT ... FOR UPDATE`, compara la versión (control de versión optimista) y devuelve `applied` / `conflict` / `missing` / `denied`. Ante `conflict` el cliente mezcla los `scores` criterio por criterio y reintenta (3 intentos); si el choque persiste, deja la mezcla en la cola local.
+- Cliente: `src/lib/evaluationMerge.js` (nuevo, con helpers puros y testeados) + `StoreContext.saveInstrumentEvaluation`. Si la RPC no existe o falla, cae al `upsert` de siempre: **nunca se pierde una nota**.
+- Commits: `bcc005d` (código + RPC) y `bd03606` (corrección de la RPC).
+- **Bug encontrado y corregido**: la primera versión de la RPC fallaba en runtime con `42804 "CASE types text and date cannot be matched"`. Causa: en esta base `instrument_evaluations.date` es **TEXT** (no `date`) y `scores`/`criteria` son **JSONB que guardan el JSON como cadena** (así los escribe el cliente con `JSON.stringify`). La función ya mezclaba tipos. La versión corregida (`bd03606`):
+  - usa `to_jsonb(...::text)` para volver a guardar `scores`/`criteria` con la misma forma que usa el cliente;
+  - normaliza `scores` a objeto antes de mezclar (acepta objeto o cadena);
+  - califica las columnas con alias (`t.`) para que `date` no se confunda con el tipo;
+  - castea `score`/`max_possible` solo si el texto es numérico (si no, los deja);
+  - devuelve `denied` si el rol no puede actualizar esa fila.
+- **Mitigación en el cliente**: si la RPC devuelve `PGRST202`/`42883`/`42804`, el guardado cae al `upsert` normal en vez de dejar la nota en la cola (importante mientras la función estaba rota y los docentes estaban guardando).
+- Estado: la RPC corregida **está esperando que el usuario la ejecute** (la anterior quedó instalada pero rota; se reemplaza con `CREATE OR REPLACE`, no toca datos).
+
 ### Decisión de rumbo (2026-12-02)
 
 - Groq se deja como está por ahora (la función queda desplegada y sin key); **más adelante probablemente se elimine**. El foco pasa al objetivo real: que la app funcione con muchos usuarios concurrentes.
