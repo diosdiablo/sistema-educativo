@@ -1801,22 +1801,20 @@ useEffect(() => {
       return [...prev, newEval];
     });
     if (isOnline) {
-      try {
-        await supabase.from('instrument_evaluations').upsert({
-          id: newEval.id, instrument_id: 'quick',
-          student_id: studentId, student_name: studentName,
-          user_id: currentUser?.id || null,
-          subject_id: subjectId, subject_name: subjectName,
-          competency_id: newEval.competencyId,
-          period, class_id: classId, score: null, max_possible: 20,
-          qualitative, activity_name: activityName,
-          instrument_type: 'quick',
-          date: newEval.date, scores: newEval.scores, criteria: [],
-          created_at: newEval.createdAt
-        }, { onConflict: 'id' });
-        markSynced('instrument_evaluations', [newEval.id]);
-      } catch (err) { console.error('Error syncing quick grade:', err); }
-      sendBroadcast('instrument_evaluations', 'INSERT', newEval);
+      const supabaseRow = {
+        id: newEval.id, instrument_id: 'quick',
+        student_id: studentId, student_name: studentName,
+        user_id: currentUser?.id || null,
+        subject_id: subjectId, subject_name: subjectName,
+        competency_id: newEval.competencyId,
+        period, class_id: classId, score: null, max_possible: 20,
+        qualitative, activity_name: activityName,
+        instrument_type: 'quick',
+        date: newEval.date, scores: newEval.scores, criteria: [],
+        created_at: newEval.createdAt
+      };
+      // Si falla la red, la nota queda en la cola y se reintenta sola.
+      await safeSync('instrument_evaluations', [supabaseRow]);
     }
     return newEval;
   };
@@ -1838,8 +1836,7 @@ useEffect(() => {
     });
     
     if (isOnline) {
-      try {
-        const supabaseData = {
+      const supabaseData = {
           id: newEvaluation.id,
           instrument_id: newEvaluation.instrumentId,
           student_id: newEvaluation.studentId,
@@ -1857,16 +1854,24 @@ useEffect(() => {
           criteria: typeof newEvaluation.criteria === 'object' ? JSON.stringify(newEvaluation.criteria) : newEvaluation.criteria,
           date: newEvaluation.date || new Date().toISOString().split('T')[0]
         };
+      try {
         const { error } = await supabase.from('instrument_evaluations').upsert(supabaseData, { onConflict: 'id' });
         if (error) {
           console.error('Error saving evaluation to Supabase:', error, error.details);
+          // No se pierde: queda en la cola con el mismo formato que usa Supabase.
+          addPendingWrite('instrument_evaluations', [supabaseData]);
+          setSyncStatus('error');
+          notifySaveError('instrument_evaluations');
         } else {
+          clearPendingWrite('instrument_evaluations', [newEvaluation.id]);
           markSynced('instrument_evaluations', [newEvaluation.id]);
+          sendBroadcast('instrument_evaluations', 'INSERT', newEvaluation);
         }
-        sendBroadcast('instrument_evaluations', 'INSERT', newEvaluation);
       } catch (err) {
         console.error('Supabase sync error:', err);
-        sendBroadcast('instrument_evaluations', 'INSERT', newEvaluation);
+        addPendingWrite('instrument_evaluations', [supabaseData]);
+        setSyncStatus('error');
+        notifySaveError('instrument_evaluations');
       }
     }
   };
