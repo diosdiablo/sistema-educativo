@@ -1912,9 +1912,10 @@ useEffect(() => {
             }
             if (status === 'missing') break;
             if (status === 'denied') {
-              setSyncStatus('error');
-              notifySaveError('instrument_evaluations');
-              return;
+              // La fila existe pero este rol no puede actualizarla: se deja
+              // que el upsert de abajo lo intente y, si tampoco puede, la
+              // nota queda en la cola (nunca se pierde en silencio).
+              break;
             }
             if (status === 'conflict') {
               const serverRow = normalizeEvaluationRow(data.row || {});
@@ -1925,11 +1926,15 @@ useEffect(() => {
               expected = (data.row && data.row.updated_at) || serverRow.updated_at;
               if (attempt === 2) {
                 // Choque sostenido: se guarda lo mezclado en la cola, sin perder nada.
-                addPendingWrite('instrument_evaluations', [{
+                const queued = {
                   ...(data.row || {}),
                   ...attemptPatch,
                   scores: JSON.stringify(attemptPatch.scores || {})
-                }]);
+                };
+                // No se reescribe `updated_at`: dejar una version vieja
+                // rompe el control de version de los siguientes guardados.
+                delete queued.updated_at;
+                addPendingWrite('instrument_evaluations', [queued]);
                 setSyncStatus('error');
                 try {
                   toastRef.current?.('Otro usuario está editando esta evaluación. Tus cambios quedaron guardados en este equipo y se reintentarán.', 'error', 8000);
