@@ -195,6 +195,19 @@ Pendiente de esta tanda (la "grande", necesita SQL nuevo y aprobación):
 
 - `instrument_evaluations` sigue siendo "gana el último": el `upsert` manda la fila entera. Dos docentes editando la misma evaluación → se pierde una. Falta la RPC `merge_instrument_evaluation` (aditiva, no toca datos).
 
+#### Paso 5, tanda corta (continuación) — notas y cierre de sesión
+
+- **Notas también encoladas**: `saveInstrumentEvaluation` y `saveQuickGrade` ya no se conforman con `console.error`. Si el `upsert` falla, la fila queda en `edu_pending_writes` con el mismo formato snake_case que usa Supabase (verificado que `prepareForSupabase` acepta claves ya en snake_case) y se reintenta. En éxito se limpia la cola y se emite el broadcast una sola vez.
+- **Bug encontrado al probar el aviso**: el `logout_at` se escribía **dentro del updater de `setLoginHistory`**, es decir después de `signOutNow()` y sin token; con la cola nueva eso dejaba un "1 cambio sin guardar" permanente y el cierre de sesión nunca quedaba registrado.
+  - Arreglado: `logout` ahora es `async`, calcula la entrada fuera del updater y escribe `login_history` (con `bestEffortSync`, tope 1,5 s) **antes** de `signOutNow()`.
+  - El historial de accesos ya **no se encola nunca** (`addPendingWrite` lo ignora) y `retryPendingWrites` borra las entradas viejas que hubieran quedado de versiones anteriores.
+- Verificación en producción (bundle `index-2TesdzmS` / `StoreContext-Bd1PsiwB`):
+  - Login `admin` → dashboard, consola sin errores; la cola vieja con `login_history` pasó de 1 entrada a `{}` sola.
+  - Logout → `pending` quedó `{}`, sin aviso; en la base la fila nueva tiene `logout_at` y `duration` (18:07:43 → 18:07:54). El registro anterior (18:00) quedó sin `logout_at` porque se perdió con el bug.
+- Commits: `c8c1b47` (notas a la cola) y `66653f2` (cierre de sesión), pusheados; Vercel desplegó solo.
+
+Nota de operación: mientras se trabajaba, el colegio estaba usando la app (acceso de `jmartel` 17:33, evaluación creada 18:02). Los cambios se hicieron sin tocar datos ni cortar el servicio.
+
 ### Decisión de rumbo (2026-12-02)
 
 - Groq se deja como está por ahora (la función queda desplegada y sin key); **más adelante probablemente se elimine**. El foco pasa al objetivo real: que la app funcione con muchos usuarios concurrentes.
