@@ -221,7 +221,28 @@ Nota de operación: mientras se trabajaba, el colegio estaba usando la app (acce
   - castea `score`/`max_possible` solo si el texto es numérico (si no, los deja);
   - devuelve `denied` si el rol no puede actualizar esa fila.
 - **Mitigación en el cliente**: si la RPC devuelve `PGRST202`/`42883`/`42804`, el guardado cae al `upsert` normal en vez de dejar la nota en la cola (importante mientras la función estaba rota y los docentes estaban guardando).
-- Estado: la RPC corregida **está esperando que el usuario la ejecute** (la anterior quedó instalada pero rota; se reemplaza con `CREATE OR REPLACE`, no toca datos).
+- Estado: la RPC corregida **fue ejecutada por el usuario y verificada** (ver abajo).
+
+#### Paso 5, tanda grande — verificación de la RPC 003 (2026-12-03, 20:15)
+
+Verificación en la base (fila de prueba con id reconocible, **creada y borrada al final**):
+
+1. **Anónimo bloqueado**: la RPC devuelve `401 / 42501 "permission denied for function merge_instrument_evaluation"`.
+2. **Con `service_role`**: `applied` → `conflict` (con la versión vieja no escribe nada) → `applied` al reintentar con la versión nueva, y los `scores` quedan mezclados (`{"a":10,"b":20}`).
+3. **Con el JWT real del personal** (obtenido del navegador, con RLS activo): mismo resultado — `applied` / `conflict` / `applied`. O sea que los permisos de la base no bloquean la función.
+4. `id` inexistente → `missing`.
+
+Verificación **end-to-end en la app real** (producción, sesión `admin`):
+
+- Se creó una evaluación de prueba desde la UI (Calificaciones → 3° GRADO C → Ciencia y Tecnología → B4 → celda de un alumno sin nota → modal → guardar). Se editó y **al recargar** (para que la fila venga del servidor con `updated_at`) la app **llamó a la RPC**:
+  - petición: `{"p_id":"1796327753186","p_patch":{"qualitative":"C","scores":{"__direct__":"C"}},"p_expected_updated_at":"..."}` → respuesta `applied`;
+  - **no** hubo `upsert` a `instrument_evaluations` (la RPC es la que escribe) y la cola quedó en `{}`.
+- **Simulación de concurrencia real**: otro "docente" guardó primero (cambiando `scores` y agregando `__nota__`), y después se editó en la app:
+  - la app envió su parche con la versión vieja → el servidor respondió `conflict`;
+  - la app **mezcló** y reintentó con la versión nueva → `applied`;
+  - resultado final: `scores = {"__nota__":"de otro docente","__direct__":"B"}` → **se conservaron los cambios de los dos** y la cola quedó vacía.
+- La fila de prueba se borró al final (`DELETE 200`, 0 filas restantes). No se tocó ninguna nota real del colegio.
+- Commits: `bd03606` (RPC corregida + fallback por tipo de error), `c31fe22` (si la RPC deniega el permiso, caer al `upsert` y no perder el cambio), `c415ac7` (historial).
 
 ### Decisión de rumbo (2026-12-02)
 
