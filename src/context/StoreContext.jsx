@@ -1896,8 +1896,9 @@ useEffect(() => {
               p_expected_updated_at: expected
             });
             if (error) {
-              // Función todavía no instalada: se usa el camino de siempre.
-              if (error.code === 'PGRST202' || error.code === '42883') break;
+              // Función no instalada o rota (tipos/versión): se usa el camino
+              // de siempre en vez de dejar la nota esperando en la cola.
+              if (['PGRST202', '42883', '42804'].includes(error.code)) break;
               throw error;
             }
             const status = data && data.status;
