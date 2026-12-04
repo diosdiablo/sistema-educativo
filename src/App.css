@@ -1,3 +1,10 @@
+/* Ancho reservado por el sidebar. Los overlays `position: fixed` se alinean
+   con esta variable para no quedar debajo del menú lateral.
+   Debe coincidir con el `width` de `.sidebar`. */
+:root {
+  --content-left: 280px;
+}
+
 .app-container {
   display: flex;
   height: 100vh;
@@ -170,6 +177,20 @@
   animation: fadeIn 0.4s ease-out forwards;
 }
 
+/* Variante SIN transform, para páginas que tienen overlays `position: fixed`
+   (modales). Un ancestro con `transform` se convierte en la referencia de sus
+   hijos fijos: el `fixed` deja de anclarse a la ventana y se mide contra el
+   documento, así que el modal abría muy por encima del scroll y había que
+   desplazarse para verlo. Ver src/pages/Grades.jsx. */
+@keyframes fadePage {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-fade-page {
+  animation: fadePage 0.35s ease-out;
+}
+
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
@@ -235,6 +256,12 @@
 }
 
 @media (max-width: 768px) {
+  /* En móvil el sidebar es `position: fixed` (queda fuera de flujo), así que
+     el contenido ocupa todo el ancho. */
+  :root {
+    --content-left: 0px;
+  }
+
   .mobile-header {
     display: flex;
   }

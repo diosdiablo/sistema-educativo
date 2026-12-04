@@ -315,7 +315,7 @@ export default function Grades() {
   }, [selectedClass, selectedSubjectId, selectedPeriod, filteredStudents, currentSubject, instrumentEvaluations]);
 
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-page">
       {/* Barra de herramientas */}
       <div style={{
         background: 'var(--bg-color-surface)',
@@ -1086,7 +1086,7 @@ export default function Grades() {
                 style={{
                   position: 'fixed',
                   top: 0,
-                  left: 0,
+                  left: 'var(--content-left)',
                   right: 0,
                   bottom: 0,
                   backgroundColor: 'rgba(0,0,0,0.3)',
@@ -1319,7 +1319,7 @@ export default function Grades() {
           {/* Modal para ver instrumento aplicado desde calificaciones */}
           {viewingEvaluation && (
             <div className="modal-overlay animate-fade-in" style={{
-              position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+              position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
               backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(3px)',
               display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
               padding: `${gradeModalTop ?? 32}px 1rem 2rem`, zIndex: 1000, overflowY: 'auto'
@@ -1517,7 +1517,7 @@ export default function Grades() {
 
             return (
               <div className="modal-overlay animate-fade-in" style={{
-                position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
                 backgroundColor: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
                 display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
                 padding: `${gradeModalTop ?? 32}px 1rem 2rem`, zIndex: 1001, overflowY: 'auto'
@@ -1738,7 +1738,7 @@ export default function Grades() {
             const pickable = instrumentsBySubject.filter(i => !alreadyAdded.includes(i.id));
             return (
               <div className="modal-overlay animate-fade-in" style={{
-                position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
                 backgroundColor: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
                 display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
                 padding: '2rem 1rem', zIndex: 1002, overflowY: 'auto'
@@ -1805,7 +1805,7 @@ export default function Grades() {
           {/* Modal de calificación rápida */}
           {showQuickGrade && (
             <div className="modal-overlay animate-fade-in" style={{
-              position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+              position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
               backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(3px)',
               display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
               padding: '2rem 1rem', zIndex: 1000, overflowY: 'auto'
@@ -1911,7 +1911,9 @@ export default function Grades() {
           {/* Barra flotante de selección múltiple */}
           {selectedStudents.length > 0 && (
             <div style={{
-              position: 'fixed', bottom: '1.25rem', left: '50%', transform: 'translateX(-50%)',
+              position: 'fixed', bottom: '1.25rem',
+              left: 'calc(var(--content-left) + (100% - var(--content-left)) / 2)',
+              transform: 'translateX(-50%)',
               display: 'flex', alignItems: 'center', gap: '0.75rem',
               background: '#1a73e8', color: 'white',
               padding: '0.65rem 1.25rem', borderRadius: '999px',
@@ -1946,7 +1948,7 @@ export default function Grades() {
           {/* Modal de nota grupal */}
           {showGroupGrade && (
             <div className="modal-overlay animate-fade-in" style={{
-              position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+              position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
               backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(3px)',
               display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
               padding: '2rem 1rem', zIndex: 1000, overflowY: 'auto'

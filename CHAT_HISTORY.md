@@ -1,5 +1,49 @@
 # Historial de Chat - Sistema Educativo
 
+## Sesión 2026-12-04
+
+### Bug: el modal de calificación volvió a abrirse arriba de la pantalla
+
+- **Síntoma reportado por el usuario**: al aplicar una calificación, el modal se abre muy arriba de la pantalla y hay que hacer scroll para llegar a él; se esperaba que apareciera **a la altura del alumno** que se seleccionó.
+- **Causa raíz (medida en producción, NO era el fix del 13-nov)**: el fix de anclaje (`be9573a`) seguía intacto y el ancla se calculaba bien, pero el overlay `position: fixed` **no se anclaba a la ventana**:
+  - `src/App.css` define `.animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }` y `@keyframes fadeIn` anima `transform: translateY(...)`.
+  - Con `forwards`, ese `transform` **queda puesto para siempre** en el elemento (no se revierte al terminar la animación).
+  - Toda la página de Calificaciones estaba envuelta en `<div className="animate-fade-in">` (`Grades.jsx:318`).
+  - Un ancestro con `transform` se convierte en la **referencia de sus hijos `position: fixed`**: el overlay se mide contra el **documento**, no contra la ventana → al hacer scroll, el modal se va `scrollTop` px por encima del viewport.
+  - Confirmado con la cadena de estilos en vivo: overlay `position: fixed` pero su ancestro `transform: matrix(1,0,0,1,0,0)` (identidad permanente) → fixed **anidado**, no de ventana.
+- **Medición en producción (antes del fix)**: página al tope (`scrollTop 0`) → celda en y=942, modal en y=489 (se veía); página scrolleada (`scrollTop 1237`) → celda en y=313, modal en y=**-886** (896 px por encima del scroll). El `paddingTop` del overlay sí era el correcto (301 px = fila 313 − 12): el error era **el origen del `fixed`**, no el cálculo del ancla.
+
+### Fix (acotado a Calificaciones, sin tocar el rework paralelo)
+
+- `src/App.css`:
+  - Se restauró `@keyframes fadeIn` **global** a su versión original (con `transform`), para no cambiar el comportamiento de las otras 13 páginas que usan `.animate-fade-in`.
+  - Nueva variante **sin transform**: `@keyframes fadePage` (solo `opacity`) + `.animate-fade-page`. Motivo: un ancestro con `transform` rompe el anclaje a la ventana de sus hijos `position: fixed`.
+  - Nueva variable `:root { --content-left: 280px; }` (0 px en ≤768 px, donde el sidebar es `position: fixed` y queda fuera de flujo).
+- `src/pages/Grades.jsx`:
+  - El wrapper raíz de la página (línea 318) pasó de `animate-fade-in` a `animate-fade-page` → desaparece el `transform` permanente y los overlays vuelven a anclarse a la ventana.
+  - Los **5 overlays** de la página (ver instrumento, crear/editar evaluación, agregar instrumento, calificación rápida, nota grupal) usan ahora `left: 'var(--content-left)'` en vez de `left: 0`: el overlay cubre solo el área de contenido y la tarjeta **no queda debajo del sidebar** (antes el centro de la ventana tapaba 120 px del menú en ventanas de ~1000 px).
+  - El backdrop del tooltip y la **barra flotante de selección múltiple** también se alinearon al área de contenido (`left: calc(var(--content-left) + (100% - var(--content-left)) / 2)`).
+
+### Verificación (build real + app real en navegador)
+
+- `npm run build` OK.
+- En `vite preview` (build de producción, no dev), sección `3° GRADO C` / `Ciencia y Tecnología`:
+
+  | Caso | Celda | Modal | Resultado |
+  |---|---|---|---|
+  | `scrollTop 1237` | y=79 | y=67 | ✅ pegado a la fila (`rowTop − 12`), dentro de la ventana |
+  | `scrollTop 600` | y=270 | y=258 | ✅ idem |
+  | Modal "Modificar Evaluación" (407 px) | y=79 | y=67 → 474 | ✅ completo y visible |
+
+- Estilos confirmados en vivo: wrapper `animate-fade-page` → `transform: none`; overlay → `position: fixed`, `top: 0`, `left: 280px`, `width: 720px`.
+- La tarjeta ya **no** queda bajo el sidebar: `card.left = 300` > `sidebar.right = 280` (antes `card.left = 160`).
+
+### Pendientes
+
+- **El mismo bug sigue en las otras 13 páginas** con wrapper `.animate-fade-in` y overlays `position: fixed`: `Attendance.jsx`, `Behavior.jsx`, `Classes.jsx`, `DiagnosticEvaluation.jsx`, `Instruments.jsx` (3 wrappers), `Schedule.jsx`, `SchoolCalendar.jsx`, `Settings.jsx`, `StudentProfile.jsx`, `Students.jsx`, `Subjects.jsx`, `Users.jsx`. Receta de 2 líneas por página: wrapper → `animate-fade-page` + `left: 'var(--content-left)'` en sus overlays. **No se hizo** a propósito para no tocar el rework sin commitear (`Schedule.jsx`).
+- `Users.jsx`: sus overlays usan `width: 100vw` con `left: 0`; al aplicar la receta hay que ajustarlos a `var(--content-left)`.
+- `force_logout` (Usuarios) sigue sin llamar `admin.signOut(userId)`: solo borra la fila de `users`.
+
 ## Sesión 2026-12-02
 
 - **Paso 1 del plan multiusuario: cerrar la puerta.** Sin tocar todavía RLS (la base sigue abierta hasta el paso 3); este paso saca los secretos privados del repo y del bundle.
