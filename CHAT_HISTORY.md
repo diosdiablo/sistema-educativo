@@ -38,6 +38,13 @@
 - Estilos confirmados en vivo: wrapper `animate-fade-page` → `transform: none`; overlay → `position: fixed`, `top: 0`, `left: 280px`, `width: 720px`.
 - La tarjeta ya **no** queda bajo el sidebar: `card.left = 300` > `sidebar.right = 280` (antes `card.left = 160`).
 
+### Commit y despliegue
+
+- **Commit `db82b81`** (`fix: anclar el modal de calificacion a la ventana (se abria arriba del scroll)`) → **pusheado a `main`** (`39d4671..db82b81`). Solo 3 archivos: `src/App.css`, `src/pages/Grades.jsx`, `CHAT_HISTORY.md`. El rework paralelo (`BoletaNotas.jsx`, `Schedule.jsx`, `supabase-schema.sql`, `CurriculumEditorModal.jsx`, `ScheduleGeneratorModal.jsx`, `src/lib/scheduleGenerator.js`, scripts y el .docx) quedó **intacto y sin commitear** en el working tree.
+- **Despliegue**: esta vez fue automático (integración con GitHub): `dpl_8vhr7FWhu68HScFCoFpDUyrqyc3b` → `https://sistema-educativo-czl0j0yu6-diosdiablos-projects.vercel.app`, **Ready / Production** en 23 s.
+- **Bundle en producción verificado** (`https://sistema-educativo-olive.vercel.app/assets/index-DDXVzhY6.css`): contiene `:root{--content-left:280px}`, `@keyframes fadePage{0%{opacity:0}to{opacity:1}}` y `.animate-fade-page{animation:.35s ease-out fadePage}`; el `@keyframes fadeIn` global sigue **con transform** (no se cambió el comportamiento de las otras páginas) y ya no existe `fadeInSlide`.
+- **Verificación funcional en producción** (app real, admin, `3° GRADO C` / `Ciencia y Tecnología`, página scrolleada con `scrollTop 1237`): celda y=79 → modal "➕ Nueva Evaluación" y=**67** (= `rowTop − 12`), dentro de la ventana, `card.left = 300` > `sidebar.right = 280` (no tapado por el menú), wrapper `animate-fade-page` con `transform: none` y overlay `position: fixed`, `left: 280px`, `width: 720px`, `top: 0`. Captura de pantalla revisada: el modal se ve completo a la altura de la fila.
+
 ### Pendientes
 
 - **El mismo bug sigue en las otras 13 páginas** con wrapper `.animate-fade-in` y overlays `position: fixed`: `Attendance.jsx`, `Behavior.jsx`, `Classes.jsx`, `DiagnosticEvaluation.jsx`, `Instruments.jsx` (3 wrappers), `Schedule.jsx`, `SchoolCalendar.jsx`, `Settings.jsx`, `StudentProfile.jsx`, `Students.jsx`, `Subjects.jsx`, `Users.jsx`. Receta de 2 líneas por página: wrapper → `animate-fade-page` + `left: 'var(--content-left)'` en sus overlays. **No se hizo** a propósito para no tocar el rework sin commitear (`Schedule.jsx`).
