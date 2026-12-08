@@ -811,6 +811,10 @@ useEffect(() => {
         setCurrentUser(prev => prev && prev.id === safe.id
           ? { ...prev, ...safe, assignments: normalizeAssignments(safe.assignments) }
           : prev);
+        // Realtime: si nos estan cerrando la sesion ahora mismo, salimos ya.
+        if (safe.force_logout && currentUserIdRef.current === safe.id) {
+          closeStaffSession('el administrador cerro tu sesion');
+        }
       }
     };
     channel.on('postgres_changes', { event: '*', schema: 'public', table: 'users' }, handleUserRow);
@@ -1640,6 +1644,73 @@ useEffect(() => {
     
     return true;
   };
+
+  // Cierra las sesiones de otro usuario desde el servidor. `block` además le
+  // impide volver a entrar mientras no se reactive.
+  const expelUser = async (id, block = true) => {
+    if (id === currentUser?.id) return false;
+    if (!isOnline) return false;
+    setUsers(prev => prev.map(u => u.id === id ? { ...u, force_logout: true } : u));
+    try {
+      await staffRequest({ action: 'expel', userId: id, block });
+      sendBroadcast('users', 'INSERT', sanitizeUser({ id, force_logout: true }));
+      return true;
+    } catch (err) {
+      console.error('No se pudo expulsar al usuario:', err.message);
+      return false;
+    }
+  };
+
+  const unbanUser = async (id) => {
+    if (!isOnline) return false;
+    try {
+      await staffRequest({ action: 'unban', userId: id });
+      setUsers(prev => prev.map(u => u.id === id ? { ...u, force_logout: false } : u));
+      sendBroadcast('users', 'INSERT', sanitizeUser({ id, force_logout: false }));
+      return true;
+    } catch (err) {
+      console.error('No se pudo reactivar el acceso:', err.message);
+      return false;
+    }
+  };
+
+  // Cierra la sesion del personal cuando el administrador lo expulsa, le
+  // bloquea el acceso o borra la cuenta. Antes solo se notaba al recargar.
+  const closeStaffSession = useCallback(async (reason) => {
+    setCurrentUser(null);
+    try {
+      localStorage.removeItem('edu_current_user_session');
+      sessionStorage.removeItem('edu_current_user_session');
+    } catch (err) { console.warn('session clear warning:', err.message); }
+    try { await signOutNow(); } catch (err) { console.warn('signOut warning:', err.message); }
+    if (reason) {
+      const toast = toastRef.current;
+      if (toast) toast(`Tu sesion fue cerrada: ${reason}. Hasta pronto.`, 'warning', 8000);
+      console.warn('Sesion cerrada por el administrador:', reason);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser?.id || !isOnline) return;
+    const check = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('users')
+          .select('id, force_logout')
+          .eq('id', currentUser.id)
+          .maybeSingle();
+        if (error) return; // sin red o sin permiso: se reintenta en el proximo ciclo
+        if (!data) {
+          await closeStaffSession('la cuenta fue eliminada');
+        } else if (data.force_logout) {
+          await closeStaffSession('el administrador cerro tu sesion');
+        }
+      } catch (err) { /* seguir intentando */ }
+    };
+    check();
+    const interval = setInterval(check, 60000);
+    return () => clearInterval(interval);
+  }, [currentUser?.id, isOnline, closeStaffSession]);
 
   const register = async (name, username, password, role = 'teacher') => {
     if (users.find(u => String(u.username).toLowerCase() === String(username).toLowerCase())) return false;
@@ -2506,6 +2577,13 @@ useEffect(() => {
     setSupabaseReadOnly(isGuest);
   }, [isGuest]);
 
+  // Id del usuario en curso: el canal de realtime se crea una sola vez
+  // (depende de isOnline), asi que no puede depender de `currentUser`.
+  const currentUserIdRef = useRef(null);
+  useEffect(() => {
+    currentUserIdRef.current = currentUser?.id || null;
+  }, [currentUser]);
+
   const baseValue = {
     isOnline, isLoading, syncStatus, pendingCount, retryPendingWrites,
     users, currentUser, login, logout, loginHistory,
@@ -2542,6 +2620,7 @@ useEffect(() => {
       addClass, deleteClass, updateClassColor, reassignClassColors, updateUser, deleteUser, cleanupOrphanedData, register,
     saveAttendanceDate, saveAttendanceNote, setAttendanceForStudent, deleteAttendanceDate, saveGrade, deleteGrade,
       addInstrument, updateInstrument, deleteInstrument, deleteInstrumentEvaluation, saveInstrumentEvaluation, saveQuickGrade,
+      expelUser, unbanUser,
       saveScheduleItem, deleteScheduleItem,
       updatePeriodDates,
       saveDiagnosticEvaluation, deleteDiagnosticEvaluation,

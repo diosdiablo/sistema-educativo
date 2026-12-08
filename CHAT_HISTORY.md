@@ -1,5 +1,31 @@
 # Historial de Chat - Sistema Educativo
 
+## Sesión 2026-12-08
+
+### Expulsión real de sesiones (plan multiusuario, para 40+ usuarios)
+
+Pedido del usuario: seguir con lo que faltaba para poder desplegar la app a más de 40 usuarios. Se eligió como primera tanda la **expulsión real de sesiones**.
+
+**Problema**: `force_logout` solo cerraba la sesión al recargar la página, y borrar un usuario desde Usuarios **no invalidaba su sesión**: el JWT seguía sirviendo para leer y escribir hasta que vencía (1 h por defecto). No había forma de "sacar" a alguien que dejara la compu abierta.
+
+**Cambios (todo commiteado junto, sin SQL nuevo ni tocar datos)**:
+
+- `api/staff.js` (service_role): dos acciones nuevas.
+  - `expel` (`userId`, `block`): marca `force_logout = true` en `users` para que el cliente cierre la sesión en cuanto lo vea y, si `block` (por defecto), hace `ban_duration: '400h'` sobre la cuenta de Auth → **no puede volver a entrar ni refrescar el token**.
+  - `unban` (`userId`): `ban_duration: 'none'` + limpia `force_logout`.
+- `src/context/StoreContext.jsx`:
+  - `expelUser(id, block)` / `unbanUser(id)` (llaman a `/api/staff`), expuestos en el contexto.
+  - Revisión periódica **cada 60 s** de la propia fila en `users`: si aparece `force_logout` → cierra sesión con aviso ("el administrador cerró tu sesión"); si la fila ya no existe (cuenta borrada) → cierra sesión ("la cuenta fue eliminada"). Antes solo se detectaba al recargar.
+  - Por realtime: si llega `force_logout` en la propia fila, se sale en el acto (sin esperar el siguiente ciclo).
+  - `currentUserIdRef` para que el canal de realtime (que depende solo de `isOnline`) pueda comparar sin quedar con `currentUser` viejo.
+- `src/pages/Users.jsx`: por fila, botón **Cerrar sesiones** (`LogOut`, sin bloquear) y botón **Expulsar y bloquear** (`Lock`); cuando el acceso está cerrado aparece **Permitir el acceso de nuevo** (`Unlock`) y un distintivo "· acceso cerrado" junto al nombre. No se puede expulsar a uno mismo.
+
+**Comportamiento esperado tras el cambio**: expulsar → el docente ve la sesión cerrada en ≤ 60 s (o al instante si está conectado por realtime) y no puede reingresar; reactivar → puede entrar de nuevo. Con la cuenta borrada, las sesiones abiertas se cieran también en ≤ 60 s.
+
+**Ojo (conocido y aceptado)**: el JWT ya emitido sigue siendo válido hasta que venza. Para acortar esa ventana se puede bajar "Access token expiry" en Supabase (Auth → Sessions) a 5-10 minutos; el `ban` impide renovarlo.
+
+**Pendientes siguientes** (salen de la sesión anterior): el mismo bug de overlays `position: fixed` en 13 páginas (Attendance, Behavior, Classes, DiagnosticEvaluation, Instruments ×3, Schedule, SchoolCalendar, Settings, StudentProfile, Students, Subjects, Users); `Users.jsx` usa `width: 100vw` con `left: 0`; rework paralelo de BoletaNotas/Schedule/horarios sin commitear; cambiar la contraseña temporal de `fcanevaro`.
+
 ## Sesión 2026-12-04
 
 ### Bug: el modal de calificación volvió a abrirse arriba de la pantalla

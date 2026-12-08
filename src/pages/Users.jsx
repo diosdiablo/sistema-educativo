@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useStore } from '../context/StoreContext';
-import { Trash2, Edit2, UserPlus, X, Save, Shield, User, BookOpen, Plus, LayoutGrid } from 'lucide-react';
+import { Trash2, Edit2, UserPlus, X, Save, Shield, User, BookOpen, Plus, LayoutGrid, LogOut, Lock, Unlock } from 'lucide-react';
 
 export default function Users() {
-  const { users, currentUser, updateUser, deleteUser, register, classes, subjects } = useStore();
+  const { users, currentUser, updateUser, deleteUser, register, classes, subjects, expelUser, unbanUser } = useStore();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAssignmentModalOpen, setIsAssignmentModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
@@ -20,6 +20,7 @@ export default function Users() {
   const [newAssignment, setNewAssignment] = useState({ classId: '', subjectId: '' });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [workingId, setWorkingId] = useState(null);
 
   const handleOpenModal = (user = null) => {
     if (user) {
@@ -117,6 +118,38 @@ export default function Users() {
     }
   };
 
+  // Cierra las sesiones abiertas y le impide volver a entrar hasta reactivarla.
+  const handleExpel = async (user) => {
+    if (user.id === currentUser.id) return;
+    const ok = window.confirm(
+      `¿Cerrar las sesiones de ${user.name} y bloquear su acceso?\n\n` +
+      'Se le cerrará la sesión en menos de un minuto y no podrá volver a entrar hasta que la reactives.'
+    );
+    if (!ok) return;
+    setWorkingId(user.id);
+    const done = await expelUser(user.id, true);
+    setWorkingId(null);
+    if (!done) alert('No se pudo expulsar (necesitás ser administrador y tener conexión).');
+  };
+
+  const handleUnban = async (user) => {
+    if (!window.confirm(`¿Permitir de nuevo el acceso de ${user.name}?`)) return;
+    setWorkingId(user.id);
+    const done = await unbanUser(user.id);
+    setWorkingId(null);
+    if (!done) alert('No se pudo reactivar el acceso.');
+  };
+
+  // Expulsar solo cierra sesiones: sirve para "sacarlo" sin bloquearlo.
+  const handleKick = async (user) => {
+    if (user.id === currentUser.id) return;
+    if (!window.confirm(`¿Cerrar las sesiones abiertas de ${user.name}?\n\nPodrá volver a entrar cuando quiera.`)) return;
+    setWorkingId(user.id);
+    const done = await expelUser(user.id, false);
+    setWorkingId(null);
+    if (!done) alert('No se pudo cerrar la sesión.');
+  };
+
   return (
     <div className="animate-fade-in">
       {/* Barra de herramientas */}
@@ -199,6 +232,9 @@ export default function Users() {
                         {user.id === currentUser.id && (
                           <span style={{ fontSize: '0.7rem', color: '#188038', fontWeight: 600 }}> (Tú)</span>
                         )}
+                        {(user.force_logout || user.forceLogout) && (
+                          <span style={{ fontSize: '0.7rem', color: 'var(--danger-color)', fontWeight: 600 }}> · acceso cerrado</span>
+                        )}
                       </div>
                     </div>
                   </td>
@@ -246,6 +282,69 @@ export default function Users() {
                       >
                         <BookOpen size={17} />
                       </button>
+
+                      {user.id !== currentUser.id && ((user.force_logout || user.forceLogout) ? (
+                        <button
+                          onClick={() => handleUnban(user)}
+                          disabled={workingId === user.id}
+                          style={{
+                            padding: '8px',
+                            borderRadius: '10px',
+                            background: 'var(--nav-active-bg)',
+                            border: '1px solid transparent',
+                            color: 'var(--nav-active-fg)',
+                            cursor: workingId === user.id ? 'wait' : 'pointer',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            opacity: workingId === user.id ? 0.6 : 1
+                          }}
+                          onMouseEnter={(e) => { if (workingId !== user.id) { e.currentTarget.style.background = 'var(--accent-primary)'; e.currentTarget.style.color = 'white'; } }}
+                          onMouseLeave={(e) => { if (workingId !== user.id) { e.currentTarget.style.background = 'var(--nav-active-bg)'; e.currentTarget.style.color = 'var(--nav-active-fg)'; } }}
+                          title="Permitir el acceso de nuevo"
+                        >
+                          <Unlock size={17} />
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => handleKick(user)}
+                            disabled={workingId === user.id}
+                            style={{
+                              padding: '8px',
+                              borderRadius: '10px',
+                              background: 'var(--surface-muted)',
+                              border: '1px solid var(--border-color)',
+                              color: 'var(--text-secondary)',
+                              cursor: workingId === user.id ? 'wait' : 'pointer',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              opacity: workingId === user.id ? 0.6 : 1
+                            }}
+                            onMouseEnter={(e) => { if (workingId !== user.id) { e.currentTarget.style.color = 'var(--accent-primary)'; e.currentTarget.style.borderColor = 'var(--accent-primary)'; } }}
+                            onMouseLeave={(e) => { if (workingId !== user.id) { e.currentTarget.style.color = 'var(--text-secondary)'; e.currentTarget.style.borderColor = 'var(--border-color)'; } }}
+                            title="Cerrar sus sesiones abiertas (podra volver a entrar)"
+                          >
+                            <LogOut size={17} />
+                          </button>
+                          <button
+                            onClick={() => handleExpel(user)}
+                            disabled={workingId === user.id}
+                            style={{
+                              padding: '8px',
+                              borderRadius: '10px',
+                              background: 'var(--danger-tint-bg)',
+                              border: '1px solid transparent',
+                              color: 'var(--danger-tint-fg)',
+                              cursor: workingId === user.id ? 'wait' : 'pointer',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              opacity: workingId === user.id ? 0.6 : 1
+                            }}
+                            onMouseEnter={(e) => { if (workingId !== user.id) { e.currentTarget.style.background = 'var(--danger-color)'; e.currentTarget.style.color = 'white'; } }}
+                            onMouseLeave={(e) => { if (workingId !== user.id) { e.currentTarget.style.background = 'var(--danger-tint-bg)'; e.currentTarget.style.color = 'var(--danger-tint-fg)'; } }}
+                            title="Expulsar y bloquear el acceso"
+                          >
+                            <Lock size={17} />
+                          </button>
+                        </>
+                      ))}
                       <button 
                         onClick={() => handleOpenModal(user)}
                         style={{ 

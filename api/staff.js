@@ -174,6 +174,72 @@ export default async function handler(req, res) {
       return res.json({ ok: true });
     }
 
+    if (body.action === 'expel') {
+      // Cierra las sesiones abiertas de un usuario y, si se pide, le bloquea el
+      // acceso. Antes esto solo se hacía desde el cliente: la sesión abierta
+      // seguía funcionando hasta que expiraba el token.
+      const { userId } = body;
+      if (!userId) return res.status(400).json({ error: 'Falta userId' });
+      const block = body.block !== false; // por defecto también bloquea el acceso
+
+      const { data: row, error: rowError } = await admin
+        .from('users')
+        .select('id, username, auth_id')
+        .eq('id', userId)
+        .maybeSingle();
+      if (rowError) return res.status(500).json({ error: rowError.message });
+      if (!row) return res.status(404).json({ error: 'Usuario no encontrado' });
+
+      // 1) Aviso al cliente: en cuanto lo vea cierra su sesión.
+      const { error: flagError } = await admin
+        .from('users')
+        .update({ force_logout: true })
+        .eq('id', row.id);
+      if (flagError) return res.status(500).json({ error: flagError.message });
+
+      // 2) Sesiones reales: ban impide nuevos ingresos y refrescar el token.
+      //    El JWT ya emitido sigue vivo como máximo hasta que vence (política
+      //    de "Access token expiry" del proyecto), pero no se renueva.
+      if (row.auth_id && block) {
+        const { error: banError } = await admin.auth.admin.updateUserById(row.auth_id, {
+          ban_duration: '400h'
+        });
+        if (banError) return res.status(400).json({ error: banError.message });
+      }
+
+      return res.json({ ok: true, blocked: !!block });
+    }
+
+    if (body.action === 'unban') {
+      // Vuelve a permitir el acceso y quita el aviso de expulsión.
+      const { userId } = body;
+      if (!userId) return res.status(400).json({ error: 'Falta userId' });
+
+      const { data: row, error: rowError } = await admin
+        .from('users')
+        .select('id, auth_id')
+        .eq('id', userId)
+        .maybeSingle();
+      if (rowError) return res.status(500).json({ error: rowError.message });
+      if (!row) return res.status(404).json({ error: 'Usuario no encontrado' });
+
+      if (row.auth_id) {
+        const { error: banError } = await admin.auth.admin.updateUserById(row.auth_id, {
+          ban_duration: 'none'
+        });
+        // Si no estaba baneado, GoTrue igual devuelve ok; cualquier otro error es real.
+        if (banError) return res.status(400).json({ error: banError.message });
+      }
+
+      const { error: flagError } = await admin
+        .from('users')
+        .update({ force_logout: false })
+        .eq('id', row.id);
+      if (flagError) return res.status(500).json({ error: flagError.message });
+
+      return res.json({ ok: true });
+    }
+
     return res.status(400).json({ error: 'Acción desconocida' });
   } catch (err) {
     return res.status(500).json({ error: err.message });
