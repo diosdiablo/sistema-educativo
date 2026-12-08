@@ -49,6 +49,18 @@ Pedido del usuario: arreglar "lo primero" de la lista de pendientes → el bug d
 - `eslint.config.js`: bloque propio para `api/**`, `scripts/**` y `*.config.js` con globales de node (adios `'process' is not defined`) y `backup/` excluido del lint (está en `.gitignore` pero tenía 29 archivos commiteados de antes).
 - **Resultado**: `react-hooks/rules-of-hooks` de 48 → **0**; problemas totales de 262 → **131** (el resto son variables sin usar, cosmético).
 
+**Verificado en producción** (usuario temporal `zz_api_temp`, creado y borrado al final; suscripción push de prueba eliminada):
+
+| Endpoint | Sin sesión | Con sesión de docente |
+|---|---|---|
+| `/api/groq` (planificación con IA) | **401 "Sin sesión"** | 500 → **falta `GROQ_API_KEY` en Vercel** (la IA ya estaba caída en producción; ahora al menos está protegida) |
+| `/api/subscribe` (push) | **401** | **200 ok** → la suscripción se guardó con `service_role` (antes fallaba en silencio) |
+| `/api/notify` (enviar push) | **401** | **200, sent: 0** (sin suscripciones para ese usuario) |
+
+**Caché al cerrar sesión verificado en el navegador**: con sesión cargada había 26 claves `edu_*`; tras "Cerrar Sesión" quedaron **4** (`edu_theme`, `edu_pending_writes`, `edu_pending_deletes`, `edu_synced_ids`) y la pantalla volvió a "Inicia sesión para continuar". Esto es lo que evita que el siguiente docente herede los datos del anterior en una PC del colegio.
+
+**Hallazgo para el usuario**: hay que agregar `GROQ_API_KEY` en Vercel → Settings → Environment Variables (y redesplegar) para que vuelva a funcionar la planificación con IA.
+
 Pendiente de la auditoría que queda: PIN/código para el portal de padres, informes (`edu_reports`) en localStorage y chat por Realtime en vez de polling de 5 s.
 
 ### Aislamiento entre docentes + padres sin consumir conexiones (auditoría externa)
