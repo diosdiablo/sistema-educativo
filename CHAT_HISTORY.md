@@ -1,5 +1,33 @@
 # Historial de Chat - Sistema Educativo
 
+## Sesión 2026-12-08 (tarde)
+
+### Modales anclados a la ventana en el resto de páginas (para 30 docentes)
+
+Pedido del usuario: arreglar "lo primero" de la lista de pendientes → el bug de overlays `position: fixed` que seguía en las demás páginas.
+
+**Alcance real medido** (grep de `position: 'fixed'` en `src/pages`): solo 7 páginas tenían overlays afectados: `DiagnosticEvaluation`, `Instruments`, `PlanningDocuments`, `SchoolCalendar`, `Settings`, `Students`, `Users`. `Attendance`, `Behavior`, `Classes`, `Subjects` y `StudentProfile` **no tienen overlays fijos** (usan diálogos del navegador o modales en flujo), así que no se tocaron. `Grades.jsx` ya estaba arreglado (`db82b81`).
+
+**Receta aplicada** (idéntica a la de `Grades.jsx`, commits `b33f988` y `668915d`):
+- wrapper raíz de cada vista: `animate-fade-in` → `animate-fade-page` (quita el `transform` que hacía de referencia para los hijos fijos);
+- overlays: `left: 0` → `left: 'var(--content-left)'` (no queda debajo del sidebar de 280 px; en móvil la variable vale 0);
+- `Users.jsx`: además `width: '100vw'` + `left: 0` → `left: 'var(--content-left)'` + `right: 0`;
+- **no** se tocaron las animaciones internas de cada modal (`modal-overlay animate-fade-in`), que van sobre el propio overlay y no rompen el anclaje.
+
+**Primer commit incompleto, corregido**: en `Instruments.jsx` cambié la vista "crear" en vez de la lista, que es donde viven los dos modales (`Ver instrumento`). La verificación en producción lo delató (el wrapper seguía con `transform: matrix(...)`); se corrigió con el commit siguiente cambiando las **tres** vistas (`create`, `apply`, `list`). Lección: verificar el wrapper con `getComputedStyle().transform` en producción, no solo el diff.
+
+**Verificación en producción** (admin temporal `zz_admin_temp`, creado y borrado al final; los 3 usuarios reales intactos), en cada caso con `.main-content` scrolleado (el scroll es del contenedor, no de la ventana) y midiendo el `getBoundingClientRect` del overlay:
+| Página | Resultado |
+|---|---|
+| Usuarios (Editar) | overlay `top 0`, `left 280`, `width 520` — visible, no tapado por el menú |
+| Alumnos (Nuevo, scroll 650) | tarjeta `left 328` / `top 297` / `width 416` — dentro de la ventana |
+| Instrumentos (Ver instrumento, scroll 900) | overlay `top 0`, `left 280`, `width 520` |
+| Evaluación Diagnóstica (Configurar Rúbrica) | overlay `top 0`, `left 280`, `width 520` |
+| Calendario, Planificación, Configuración, Evaluación Diagnóstica | wrapper con `transform: none` |
+| Instrumentos | wrapper `transform: none` en las 3 vistas |
+
+**Pendiente que sigue**: `BoletaNotas.jsx` y `Schedule.jsx` también tienen overlays, pero forman parte del rework paralelo sin commitear del usuario; no se tocaron a propósito. Hay que repetir la misma receta ahí cuando ese trabajo se integre a `main`.
+
 ## Sesión 2026-12-08
 
 ### Expulsión real de sesiones (plan multiusuario, para 40+ usuarios)
