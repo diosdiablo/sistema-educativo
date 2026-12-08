@@ -13,7 +13,16 @@ export default function Settings() {
         setCurrentUser, syncToSupabaseManual, fetchFromSupabase, isOnline, events,
       clearAllStudents, clearAllAttendance, clearAllGrades, clearAllInstruments, clearAllData, cleanupOrphanedData
     } = useStore();
-    
+
+    // Los hooks van ANTES de cualquier retorno anticipado: React exige que se
+    // llamen en el mismo orden en cada render (si no, "Rendered fewer hooks").
+    const [localDates, setLocalDates] = useState(periodDates || {});
+    const [saved, setSaved] = useState(false);
+    const [syncMsg, setSyncMsg] = useState('');
+    const [isSyncing, setIsSyncing] = useState(false);
+    const [clearMsg, setClearMsg] = useState('');
+    const [clearType, setClearType] = useState(null);
+
     if (!periodDates) {
       return (
         <div style={{ padding: '2rem', textAlign: 'center' }}>
@@ -21,13 +30,6 @@ export default function Settings() {
         </div>
       );
     }
-    
-    const [localDates, setLocalDates] = useState(periodDates || {});
-    const [saved, setSaved] = useState(false);
-    const [syncMsg, setSyncMsg] = useState('');
-    const [isSyncing, setIsSyncing] = useState(false);
-    const [clearMsg, setClearMsg] = useState('');
-    const [clearType, setClearType] = useState(null);
 
   if (!isAdmin) {
     return (

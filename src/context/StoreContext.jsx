@@ -52,6 +52,29 @@ const sanitizeUser = (u) => {
   return safe;
 };
 
+// Preferencias y trabajo pendiente que deben sobrevivir al cambio de usuario.
+const CACHE_KEYS_TO_KEEP = new Set([
+  'edu_theme',
+  'edu_pending_writes',
+  'edu_pending_deletes'
+]);
+
+// Borra la caché de datos de un usuario (localStorage y sessionStorage).
+// Se usa al cerrar sesión y cuando entra alguien distinto en la misma PC.
+const clearLocalDataCache = () => {
+  try {
+    for (const store of [localStorage, sessionStorage]) {
+      const keys = [];
+      for (let i = 0; i < store.length; i++) keys.push(store.key(i));
+      for (const key of keys) {
+        if (key && key.startsWith('edu_') && !CACHE_KEYS_TO_KEEP.has(key)) {
+          store.removeItem(key);
+        }
+      }
+    }
+  } catch (err) { console.warn('No se pudo limpiar la caché local:', err.message); }
+};
+
 const fetchAllRows = async (table, { orderBy = 'created_at', filter } = {}) => {
   const PAGE = 1000;
   let from = 0;
@@ -1368,6 +1391,18 @@ useEffect(() => {
   const login = async (username, password) => {
     let loggedInUser = null;
 
+    // Si la persona anterior no cerró sesión (cerró la ventana), su caché
+    // seguiría en esta PC: se borra antes de cargar los datos del nuevo.
+    try {
+      const previa = localStorage.getItem('edu_current_user_session');
+      if (previa) {
+        const previaUser = JSON.parse(previa);
+        if (previaUser && previaUser.username && previaUser.username !== username) {
+          clearLocalDataCache();
+        }
+      }
+    } catch (err) { /* si no se puede leer, se sigue */ }
+
     if (isOnline) {
       try {
         const session = await signInWithUsername(username, password);
@@ -1472,6 +1507,9 @@ useEffect(() => {
     localStorage.removeItem('edu_current_user_v2');
     sessionStorage.removeItem('edu_current_user_session');
     localStorage.removeItem('edu_current_user_session');
+    // En un colegio varias personas usan la misma PC: si no se borra la caché,
+    // el siguiente hereda alumnos, notas y asistencia del anterior.
+    clearLocalDataCache();
     signOutNow();
   };
 

@@ -5,16 +5,133 @@ import AIPlanningGenerator from '../components/AIPlanningGenerator';
 import PdfAnnotator from '../components/PdfAnnotator';
 
 export default function PlanningDocuments() {
-  try {
     const { classes = [], subjects = [], planningDocuments = [], learningSessions = [], addPlanningDocument, updatePlanningFileData, addLearningSession, deletePlanningDocument, deleteLearningSession, isAdmin, currentUser, getPlanningFileData } = useStore();
-  
+
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [viewingDoc, setViewingDoc] = useState(null);
   const [docFiles, setDocFiles] = useState({});
   const [docFileLoading, setDocFileLoading] = useState(false);
 
   const blobUrls = useMemo(() => ({}), []);
+  const [selectedGrade, setSelectedGrade] = useState(null);
+  const [selectedSection, setSelectedSection] = useState(null);
+  const [contentType, setContentType] = useState('planifications');
+  const [showReportsModal, setShowReportsModal] = useState(false);
+  const [reportFiles, setReportFiles] = useState(() => {
+    const saved = localStorage.getItem('edu_reports');
+    return saved ? JSON.parse(saved) : [];
+  });
+  const [viewMode, setViewMode] = useState('grid');
+  const [selectedTeacherId, setSelectedTeacherId] = useState(null);
+  useEffect(() => {
+    localStorage.setItem('edu_reports', JSON.stringify(reportFiles));
+  }, [reportFiles]);
+  const teachers = useMemo(() => {
+    const teacherMap = {};
+    reportFiles.forEach(r => {
+      if (!teacherMap[r.teacherId]) {
+        teacherMap[r.teacherId] = {
+          id: r.teacherId,
+          name: r.teacherName || r.teacherId,
+          count: 0
+        };
+      }
+      teacherMap[r.teacherId].count++;
+    });
+    return Object.values(teacherMap);
+  }, [reportFiles]);
+  const myReports = useMemo(() => {
+    if (isAdmin && selectedTeacherId) {
+      return reportFiles.filter(r => r.teacherId === selectedTeacherId);
+    }
+    if (!currentUser) return [];
+    return reportFiles.filter(r => r.teacherId === currentUser.id || r.teacherId === currentUser.username);
+  }, [reportFiles, currentUser, isAdmin, selectedTeacherId]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [uploadData, setUploadData] = useState({
+    gradeLevel: '',
+    sections: [],
+    subjectId: '',
+    title: '',
+    description: '',
+    period: '2026',
+    file: null,
+    fileName: ''
+  });
 
+  const grades = useMemo(() => {
+    try {
+      if (!classes || classes.length === 0) return [];
+      const gradeMap = new Map();
+      classes.forEach(cls => {
+        if (!cls || !cls.name) return;
+        const grade = cls.name.split(' - ')[0];
+        if (!gradeMap.has(grade)) {
+          gradeMap.set(grade, {
+            name: grade,
+            sections: []
+          });
+        }
+        gradeMap.get(grade).sections.push(cls);
+      });
+      return Array.from(gradeMap.values()).sort((a, b) => {
+        const aNum = parseInt(a.name.replace(/\D/g, '')) || 0;
+        const bNum = parseInt(b.name.replace(/\D/g, '')) || 0;
+        return aNum - bNum;
+      });
+    } catch (e) {
+      console.error('Error calculating grades:', e);
+      return [];
+    }
+  }, [classes]);
+
+  const docCountBySection = useMemo(() => {
+    const counts = {};
+    const docs = contentType === 'planifications' ? planningDocuments : learningSessions;
+    (docs || []).forEach(doc => {
+      (doc.sections || []).forEach(sectionId => {
+        counts[sectionId] = (counts[sectionId] || 0) + 1;
+      });
+    });
+    return counts;
+  }, [planningDocuments, learningSessions, contentType]);
+
+  const filteredDocuments = useMemo(() => {
+    let docs;
+    if (contentType === 'planifications') {
+      docs = planningDocuments;
+    } else if (contentType === 'sessions') {
+      docs = learningSessions;
+    } else {
+      docs = myReports;
+    }
+    let filtered = docs || [];
+    
+    if (selectedSection) {
+      filtered = filtered.filter(d => d.sections?.includes(selectedSection));
+    }
+    
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase();
+      filtered = filtered.filter(d => 
+        d.title?.toLowerCase().includes(term) || 
+        d.description?.toLowerCase().includes(term)
+      );
+    }
+    
+    return filtered.sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt));
+  }, [planningDocuments, learningSessions, myReports, selectedSection, searchTerm, contentType]);
+
+  const DocIcon = useMemo(() => {
+    return contentType === 'sessions' ? BookMarked : FileText;
+  }, [contentType]);
+
+  // Guardar informes en localStorage
+  // Obtener lista de docentes únicos
+  // Filtrar informes por docente seleccionado
+  
+
+  try {
   const dataUrlToBlobUrl = (dataUrl) => {
     if (!dataUrl) return null;
     if (blobUrls[dataUrl]) return blobUrls[dataUrl];
@@ -78,94 +195,8 @@ export default function PlanningDocuments() {
       document.body.removeChild(a);
     } catch (e) { console.error('Download error:', e); }
   };
-  const [selectedGrade, setSelectedGrade] = useState(null);
-  const [selectedSection, setSelectedSection] = useState(null);
-  const [contentType, setContentType] = useState('planifications');
-  const [showReportsModal, setShowReportsModal] = useState(false);
-  const [reportFiles, setReportFiles] = useState(() => {
-    const saved = localStorage.getItem('edu_reports');
-    return saved ? JSON.parse(saved) : [];
-  });
-  const [viewMode, setViewMode] = useState('grid');
-  const [selectedTeacherId, setSelectedTeacherId] = useState(null);
 
-  // Guardar informes en localStorage
-  useEffect(() => {
-    localStorage.setItem('edu_reports', JSON.stringify(reportFiles));
-  }, [reportFiles]);
 
-  // Obtener lista de docentes únicos
-  const teachers = useMemo(() => {
-    const teacherMap = {};
-    reportFiles.forEach(r => {
-      if (!teacherMap[r.teacherId]) {
-        teacherMap[r.teacherId] = {
-          id: r.teacherId,
-          name: r.teacherName || r.teacherId,
-          count: 0
-        };
-      }
-      teacherMap[r.teacherId].count++;
-    });
-    return Object.values(teacherMap);
-  }, [reportFiles]);
-
-  // Filtrar informes por docente seleccionado
-  const myReports = useMemo(() => {
-    if (isAdmin && selectedTeacherId) {
-      return reportFiles.filter(r => r.teacherId === selectedTeacherId);
-    }
-    if (!currentUser) return [];
-    return reportFiles.filter(r => r.teacherId === currentUser.id || r.teacherId === currentUser.username);
-  }, [reportFiles, currentUser, isAdmin, selectedTeacherId]);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [uploadData, setUploadData] = useState({
-    gradeLevel: '',
-    sections: [],
-    subjectId: '',
-    title: '',
-    description: '',
-    period: '2026',
-    file: null,
-    fileName: ''
-  });
-
-  const grades = useMemo(() => {
-    try {
-      if (!classes || classes.length === 0) return [];
-      const gradeMap = new Map();
-      classes.forEach(cls => {
-        if (!cls || !cls.name) return;
-        const grade = cls.name.split(' - ')[0];
-        if (!gradeMap.has(grade)) {
-          gradeMap.set(grade, {
-            name: grade,
-            sections: []
-          });
-        }
-        gradeMap.get(grade).sections.push(cls);
-      });
-      return Array.from(gradeMap.values()).sort((a, b) => {
-        const aNum = parseInt(a.name.replace(/\D/g, '')) || 0;
-        const bNum = parseInt(b.name.replace(/\D/g, '')) || 0;
-        return aNum - bNum;
-      });
-    } catch (e) {
-      console.error('Error calculating grades:', e);
-      return [];
-    }
-  }, [classes]);
-
-  const docCountBySection = useMemo(() => {
-    const counts = {};
-    const docs = contentType === 'planifications' ? planningDocuments : learningSessions;
-    (docs || []).forEach(doc => {
-      (doc.sections || []).forEach(sectionId => {
-        counts[sectionId] = (counts[sectionId] || 0) + 1;
-      });
-    });
-    return counts;
-  }, [planningDocuments, learningSessions, contentType]);
 
   const getDocCountForGrade = (gradeName) => {
     const gradeData = grades.find(g => g.name === gradeName);
@@ -173,32 +204,6 @@ export default function PlanningDocuments() {
     const gradeSections = gradeData.sections.map(s => s.id);
     return gradeSections.reduce((sum, sectionId) => sum + (docCountBySection[sectionId] || 0), 0);
   };
-
-  const filteredDocuments = useMemo(() => {
-    let docs;
-    if (contentType === 'planifications') {
-      docs = planningDocuments;
-    } else if (contentType === 'sessions') {
-      docs = learningSessions;
-    } else {
-      docs = myReports;
-    }
-    let filtered = docs || [];
-    
-    if (selectedSection) {
-      filtered = filtered.filter(d => d.sections?.includes(selectedSection));
-    }
-    
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      filtered = filtered.filter(d => 
-        d.title?.toLowerCase().includes(term) || 
-        d.description?.toLowerCase().includes(term)
-      );
-    }
-    
-    return filtered.sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt));
-  }, [planningDocuments, learningSessions, selectedSection, searchTerm, contentType]);
 
   const getSectionName = (sectionId) => {
     const cls = classes.find(c => c.id === sectionId);
@@ -296,10 +301,6 @@ export default function PlanningDocuments() {
     };
     reader.readAsDataURL(uploadData.file);
   };
-
-  const DocIcon = useMemo(() => {
-    return contentType === 'sessions' ? BookMarked : FileText;
-  }, [contentType]);
 
   return (
     <div className="animate-fade-page" style={{ display: 'flex', gap: '1.5rem', minHeight: 'calc(100vh - 140px)' }}>
@@ -505,7 +506,7 @@ export default function PlanningDocuments() {
               </button>
             )
           ) : (
-            grades.map((grade, idx) => {
+            grades.map((grade) => {
               const isGradeExpanded = selectedGrade === grade.name;
               const hasSelectedChild = grade.sections.some(s => s.id === selectedSection);
               
@@ -736,9 +737,8 @@ export default function PlanningDocuments() {
           </div>
         ) : viewMode === 'grid' ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.25rem' }}>
-            {filteredDocuments.map((doc, idx) => {
-              const sectionId = doc.sections?.[0];
-              const section = classes.find(c => c.id === sectionId);
+            {filteredDocuments.map((doc) => {
+
               
               return (
                 <div key={doc.id} style={{
@@ -858,9 +858,8 @@ export default function PlanningDocuments() {
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {filteredDocuments.map((doc, idx) => {
-              const sectionId = doc.sections?.[0];
-              const section = classes.find(c => c.id === sectionId);
+            {filteredDocuments.map((doc) => {
+
               
               return (
                 <div key={doc.id} style={{

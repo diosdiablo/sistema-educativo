@@ -30,6 +30,27 @@ Pedido del usuario: arreglar "lo primero" de la lista de pendientes → el bug d
 
 ## Sesión 2026-12-08
 
+### Tanda 2 de la auditoría: APIs, sesiones en PC compartidas, service worker y hooks
+
+**Endpoints serverless (`api/`)** — nuevo helper compartido `api/_auth.js`:
+- `requireStaff(req)`: valida el `Authorization: Bearer` con Supabase y resuelve la fila de `users` (rol incluido). Lanza `ApiError` con status listo para responder. Envuelto en `handle()` para no repetir try/catch.
+- `groq.js`: **ahora exige sesión de personal** (antes cualquiera gastaba la cuota de GROQ_API_KEY).
+- `subscribe.js`: usa `service_role` y **el `user_id` sale del token, no del body** (con la anon key la escritura fallaba: las push estaban muertas).
+- `notify.js`: auth obligatoria, `setVapidDetails` movido **dentro del handler** (si faltaban las variables crasheaba todo el archivo al importar) y `service_role` para leer/borrar suscripciones.
+
+**Sesiones en PC compartidas (`src/context/StoreContext.jsx`)**:
+- `clearLocalDataCache()`: borra todas las claves `edu_*` de `localStorage` y `sessionStorage` salvo `edu_theme`, `edu_pending_writes` y `edu_pending_deletes` (preferencias y cambios sin subir). Se llama **al cerrar sesión** y **al iniciar sesión con otro usuario** (por si el anterior cerró la ventana sin salir).
+
+**Service worker (`public/sw.js`)**: ya no cachea nada de `*.supabase.co` ni de `/api/` (antes guardaba respuestas GET 200 de la API: servía datos de otra sesión o vencidos).
+
+**Hooks y lint**:
+- `PlanningDocuments.jsx`: el componente entero estaba dentro de un `try/catch` **incluidos los hooks** → si una renderización lanzaba, React quedaba con otro orden de hooks y rompía. Se subieron los 10 bloques de hooks al inicio (respetando el orden de sus dependencias) y el `try/catch` quedó solo alrededor del render. Además se agregó `myReports` a las dependencias del `useMemo` de `filteredDocuments` (quedaba obsoleto al cambiar de docente).
+- `Settings.jsx`: los 6 `useState` estaban después de un `return` anticipado (`if (!isAdmin)`); movidos arriba.
+- `eslint.config.js`: bloque propio para `api/**`, `scripts/**` y `*.config.js` con globales de node (adios `'process' is not defined`) y `backup/` excluido del lint (está en `.gitignore` pero tenía 29 archivos commiteados de antes).
+- **Resultado**: `react-hooks/rules-of-hooks` de 48 → **0**; problemas totales de 262 → **131** (el resto son variables sin usar, cosmético).
+
+Pendiente de la auditoría que queda: PIN/código para el portal de padres, informes (`edu_reports`) en localStorage y chat por Realtime en vez de polling de 5 s.
+
 ### Aislamiento entre docentes + padres sin consumir conexiones (auditoría externa)
 
 El usuario trajo una auditoría que decía "no desplegar a 40+". Verifiqué cada punto contra el código: **10 ciertos** (RLS amplia entre docentes, chat sin privacidad, realtime abierto para invitados, `/api/groq` sin JWT, `/api/subscribe` con anon key → push roto, `logout` sin limpiar caché, `sw.js` cacheando Supabase, contraseña de `fcanevaro` en texto plano, sesión de padre disparando la carga completa, `npm run lint` con 251 errores) y **4 exagerados** (el "deploy roto" por el rework sin commitear no aplica: Vercel construye desde GitHub; el `.env` en el repo ya se corrigió; la enumeración de DNIs es riesgo de privacidad, no de carga; el escaneo de `parent_portal` no satura con 191 alumnos).

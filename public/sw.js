@@ -15,6 +15,11 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (url.pathname.endsWith('.xlsx') || url.pathname.endsWith('.docx') || url.pathname.endsWith('.pdf')) return;
+  // Nunca en caché: la API de Supabase (datos de alumnos/notas, distintos por
+  // usuario y con RLS) ni los endpoints serverless. Guardarlos servía datos de
+  // otra sesión o vencidos.
+  if (url.hostname.endsWith('.supabase.co')) return;
+  if (url.pathname.startsWith('/api/')) return;
   e.respondWith(
     fetch(e.request)
       .then(response => {
