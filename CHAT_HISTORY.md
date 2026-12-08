@@ -22,6 +22,15 @@ Pedido del usuario: seguir con lo que faltaba para poder desplegar la app a más
 
 **Comportamiento esperado tras el cambio**: expulsar → el docente ve la sesión cerrada en ≤ 60 s (o al instante si está conectado por realtime) y no puede reingresar; reactivar → puede entrar de nuevo. Con la cuenta borrada, las sesiones abiertas se cieran también en ≤ 60 s.
 
+**Bug encontrado en la verificación y corregido (commit `e364a73`)**: `expelUser`/`unbanUser` se habían colocado dentro del objeto `blocked` del modo invitado (`isGuest`), que sobreescribe esas funciones con un `noop` → en producción el clic no hacía nada (`TypeError: C is not a function`). Movidas a `baseValue`, donde están las demás acciones de escritura. **Lección**: al agregar acciones al contexto, verificar que caigan en `baseValue` y no en `blocked`.
+
+**Verificado en producción (app real, usuario `zz_expel_temp` creado y borrado al final)**:
+- "Expulsar y bloquear el acceso" → en `users`: `force_logout = true`; en Auth: `banned_until` 25-dic-2026; **intento de login real → 400 `user_banned` "User is banned"**. En la UI aparece "· acceso cerrado" y el botón cambia a "Permitir el acceso de nuevo".
+- "Permitir el acceso de nuevo" → `force_logout = false`, `banned_until` liberado, **login 200 OK**.
+- Sesión propia del navegador: con `force_logout = true` el admin fue **expulsado solo en ~34 s** sin recargar (pantalla "Inicia sesión para continuar") y se restauró el flag. Demuestra el chequeo de 60 s + el aviso por realtime.
+- Limpieza: usuario temporal borrado (Auth + fila); quedan solo `admin`, `fcanevaro`, `jmartel`.
+- Nota: la sesión del navegador quedó cerrada por la prueba; hay que iniciar sesión de nuevo.
+
 **Ojo (conocido y aceptado)**: el JWT ya emitido sigue siendo válido hasta que venza. Para acortar esa ventana se puede bajar "Access token expiry" en Supabase (Auth → Sessions) a 5-10 minutos; el `ban` impide renovarlo.
 
 **Pendientes siguientes** (salen de la sesión anterior): el mismo bug de overlays `position: fixed` en 13 páginas (Attendance, Behavior, Classes, DiagnosticEvaluation, Instruments ×3, Schedule, SchoolCalendar, Settings, StudentProfile, Students, Subjects, Users); `Users.jsx` usa `width: 100vw` con `left: 0`; rework paralelo de BoletaNotas/Schedule/horarios sin commitear; cambiar la contraseña temporal de `fcanevaro`.
