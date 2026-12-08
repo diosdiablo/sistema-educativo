@@ -860,7 +860,7 @@ export default function Instruments() {
     const scoring = typeDef.scoring;
 
     return (
-      <div className="animate-fade-in">
+      <div className="animate-fade-page">
         {/* Barra de herramientas */}
         <div style={{
           background: 'var(--bg-color-surface)',
@@ -1430,7 +1430,7 @@ export default function Instruments() {
   //  VIEW: LIST
   // ═══════════════════════════════════════════
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-page">
       {/* Barra de herramientas */}
       <div style={{
         background: 'var(--bg-color-surface)',
