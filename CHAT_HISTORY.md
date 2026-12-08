@@ -30,6 +30,27 @@ Pedido del usuario: arreglar "lo primero" de la lista de pendientes → el bug d
 
 ## Sesión 2026-12-08
 
+### Aislamiento entre docentes + padres sin consumir conexiones (auditoría externa)
+
+El usuario trajo una auditoría que decía "no desplegar a 40+". Verifiqué cada punto contra el código: **10 ciertos** (RLS amplia entre docentes, chat sin privacidad, realtime abierto para invitados, `/api/groq` sin JWT, `/api/subscribe` con anon key → push roto, `logout` sin limpiar caché, `sw.js` cacheando Supabase, contraseña de `fcanevaro` en texto plano, sesión de padre disparando la carga completa, `npm run lint` con 251 errores) y **4 exagerados** (el "deploy roto" por el rework sin commitear no aplica: Vercel construye desde GitHub; el `.env` en el repo ya se corrigió; la enumeración de DNIs es riesgo de privacidad, no de carga; el escaneo de `parent_portal` no satura con 191 alumnos).
+
+**Tanda 1 — lo que afecta a los 40 docentes (commits `[pendiente de hash]` + `migrations/004_teacher_isolation.sql`)**:
+
+1. `src/context/StoreContext.jsx`:
+   - **Realtime solo con sesión de personal**: el efecto de canales pasó de depender de `[isOnline]` a `[isOnline, currentUser?.id]`. Antes cualquier visita a `/login` o al portal de padres dejaba 2 WebSocket abiertos contra Supabase (límite de 200 concurrentes del plan). Efecto secundario bueno: al suscribirse con el usuario ya cargado, los filtros por alcance de los handlers capturan el rol correcto (antes se capturaban con `currentUser` en null).
+   - **Padres ya no disparan la carga completa**: se eliminó la rama `sessionStorage.getItem('edu_parent_dni')` del efecto de `performLoad()`. El portal pide sus datos por RPC (`parent_portal`) y usaba el store solo como respaldo; las 16 consultas que RLS devolvía vacías se eliminaron.
+   - **Columnas de dueño habilitadas en el cliente**: `instruments.user_id`, `planning_documents.uploaded_by_id`, `learning_sessions.uploaded_by_id` (la app ya las mandaba, pero `TABLE_COLUMNS` las descartaba y en la base no existían).
+2. `migrations/004_teacher_isolation.sql` (idempotente, **hay que ejecutarla en Supabase**):
+   - agrega las 3 columnas de dueño con índice y deja las filas existentes a nombre del administrador;
+   - `instrument_evaluations`, `instruments`, `planning_documents`, `learning_sessions`: `UPDATE`/`DELETE` pasan a **dueño o admin** (`INSERT` exige lo mismo; se admite `NULL` en filas viejas);
+   - `chat_messages`: lectura/edición solo **emisor o receptor**, borrado receptor o admin;
+   - `events`: borrado solo admin (no tiene columna de dueño; `grades` tampoco, quedan igual);
+   - la **lectura de personal no cambia** (`is_staff()`), así los docentes siguen viendo las secciones que comparten.
+
+**Verificación pendiente**: ejecutar el SQL y repetir la prueba con docente temporal (editar nota de otro → debe fallar; editar la propia → OK; chat ajeno → 0 filas).
+
+**Sigue en la lista** (tanda 2 y 3): validar JWT en `/api/groq` y service key en `/api/subscribe` + `/api/notify`; limpiar las ~17 claves `edu_*` en `logout` (PC compartidas); excluir `*.supabase.co` y `/api/*` del caché de `sw.js`; cambiar la contraseña de `fcanevaro` y borrarla de `CHAT_HISTORY.md`; `edu_reports` en localStorage; chat por Realtime en vez de polling de 5 s.
+
 ### Expulsión real de sesiones (plan multiusuario, para 40+ usuarios)
 
 Pedido del usuario: seguir con lo que faltaba para poder desplegar la app a más de 40 usuarios. Se eligió como primera tanda la **expulsión real de sesiones**.

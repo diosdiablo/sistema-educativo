@@ -357,9 +357,10 @@ const [grades, setGrades] = useState(() => loadData('edu_grades', []));
 
 useEffect(() => {
     // Sin sesión no se descarga nada: antes la app traía toda la base
-    // incluso en la pantalla de login.
-    const parentSession = sessionStorage.getItem('edu_parent_dni');
-    if (isOnline && sessionReady && (currentUser?.id || parentSession)) {
+    // incluso en la pantalla de login. Los padres tampoco disparan la carga:
+    // sus datos llegan por RPC (parent_portal) y la cola de 16 consultas
+    // vacías solo gastaba conexiones.
+    if (isOnline && sessionReady && currentUser?.id) {
       performLoad();
     }
   }, [isOnline, sessionReady, currentUser?.id]);
@@ -747,8 +748,13 @@ useEffect(() => {
     }
   };
 
+  // Canales de tiempo real SOLO para el personal autenticado. Antes dependía
+  // únicamente de `isOnline`, así que cualquier visita al login o al portal de
+  // padres dejaba dos WebSocket abiertos contra Supabase (límite de
+  // concurrencia del plan). Además, al suscribirse con el usuario ya cargado,
+  // los filtros por alcance capturan el rol correcto.
   useEffect(() => {
-    if (!isOnline || !supabase || typeof supabase.channel !== 'function') return;
+    if (!isOnline || !currentUser?.id || !supabase || typeof supabase.channel !== 'function') return;
 
     let channel, bc;
     try {
@@ -1061,7 +1067,7 @@ useEffect(() => {
       try { supabase.removeChannel(bc); } catch (e) { /* ignore */ }
       broadcastChannelRef.current = null;
     };
-  }, [isOnline]);
+  }, [isOnline, currentUser?.id]);
 
   useEffect(() => {
     console.log('Current user changed:', currentUser?.name, 'assignments:', currentUser?.assignments);
@@ -1118,13 +1124,13 @@ useEffect(() => {
     classes: ['id', 'name', 'created_at', 'updated_at', 'color'],
     grades: ['id', 'student_id', 'subject', 'competency_id', 'period', 'score', 'conclusion', 'created_at', 'updated_at'],
     attendance: ['id', 'date', 'records', 'created_at', 'updated_at'],
-    instruments: ['id', 'name', 'type', 'subject_id', 'class_id', 'date', 'max_score', 'description', 'created_at', 'updated_at', 'title', 'criteria'],
+    instruments: ['id', 'name', 'type', 'subject_id', 'class_id', 'date', 'max_score', 'description', 'created_at', 'updated_at', 'title', 'criteria', 'user_id'],
     instrument_evaluations: ['id', 'instrument_id', 'student_id', 'user_id', 'score', 'max_possible', 'qualitative', 'competency_id', 'subject_id', 'subject_name', 'period', 'class_id', 'activity_name', 'scores', 'date', 'created_at', 'updated_at', 'student_name', 'criteria', 'instrument_type'],
     schedule: ['id', 'class_id', 'subject_id', 'created_at', 'updated_at', 'user_id', 'day', 'time', 'color'],
     diagnostic_evaluations: ['id', 'class_id', 'subject_id', 'period', 'proficiency_level', 'student_results', 'observations', 'created_at', 'updated_at'],
     period_dates: ['id', 'start_date', 'end_date', 'updated_at'],
-    planning_documents: ['id', 'title', 'description', 'sections', 'subject_id', 'period', 'grade_level', 'file_data', 'file_name', 'storage_path', 'uploaded_by', 'uploaded_at', 'updated_at'],
-    learning_sessions: ['id', 'title', 'description', 'sections', 'subject_id', 'period', 'grade_level', 'file_data', 'file_name', 'storage_path', 'uploaded_by', 'uploaded_at', 'updated_at'],
+    planning_documents: ['id', 'title', 'description', 'sections', 'subject_id', 'period', 'grade_level', 'file_data', 'file_name', 'storage_path', 'uploaded_by', 'uploaded_at', 'updated_at', 'uploaded_by_id'],
+    learning_sessions: ['id', 'title', 'description', 'sections', 'subject_id', 'period', 'grade_level', 'file_data', 'file_name', 'storage_path', 'uploaded_by', 'uploaded_at', 'updated_at', 'uploaded_by_id'],
     login_history: ['id', 'user_id', 'user_name', 'username', 'login_at', 'logout_at', 'duration', 'updated_at'],
     events: ['id', 'title', 'date', 'type', 'description', 'created_at', 'updated_at', 'createdAt'],
     behavior: ['id', 'student_id', 'student_name', 'class_id', 'type', 'description', 'date', 'user_id', 'user_name', 'created_at', 'updated_at'],
