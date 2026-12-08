@@ -47,7 +47,22 @@ El usuario trajo una auditoría que decía "no desplegar a 40+". Verifiqué cada
    - `events`: borrado solo admin (no tiene columna de dueño; `grades` tampoco, quedan igual);
    - la **lectura de personal no cambia** (`is_staff()`), así los docentes siguen viendo las secciones que comparten.
 
-**Verificación pendiente**: ejecutar el SQL y repetir la prueba con docente temporal (editar nota de otro → debe fallar; editar la propia → OK; chat ajeno → 0 filas).
+**Migración 004 ejecutada por el usuario y VERIFICADA con dos docentes temporales** (`scripts/diag-rls-test.cjs`, usuarios `zz_rls_a`/`zz_rls_b` creados y borrados al final):
+
+| Prueba (docente A contra datos de B) | Resultado |
+|---|---|
+| A edita su propia nota | **1 fila afectada** (score 10 → 15) ✓ |
+| A edita la nota de B | **0 filas afectadas** (RLS bloquea; el score de B quedó en 10) ✓ |
+| A edita una nota de `jmartel` | **0 filas afectadas** ✓ |
+| A borra la nota de B | **0 filas afectadas** ✓ |
+| A borra su propia nota | **1 fila afectada** ✓ |
+| B lista todo el chat | ve **1 sola fila** (la que le enviaron), no las de los demás ✓ |
+| B (receptor) borra un mensaje | permitido (la política es receptor o admin); el emisor no puede borrar |
+| A lee alumnos/clases | **sin cambios** (la lectura de personal sigue igual) ✓ |
+
+Detalle encontrado y corregido: **1.432 notas quedaban con `user_id` NULL** (se crearon antes de que la app guardara el dueño) y la política admite NULL, así que hubieran seguido editables por cualquier docente. Se las asignó al docente dueño (`jmartel`) con el service_role y quedó registrado en `migrations/005_backfill_eval_owner.sql` para que una base nueva haga lo mismo. Total verificado: 0 notas sin dueño.
+
+Nota de compatibilidad: la app **nunca borra** mensajes de chat (solo inserta y marca `read_at`), así que la política de borrado (receptor o admin) no rompe ningún flujo de la interfaz. (editar nota de otro → debe fallar; editar la propia → OK; chat ajeno → 0 filas).
 
 **Sigue en la lista** (tanda 2 y 3): validar JWT en `/api/groq` y service key en `/api/subscribe` + `/api/notify`; limpiar las ~17 claves `edu_*` en `logout` (PC compartidas); excluir `*.supabase.co` y `/api/*` del caché de `sw.js`; cambiar la contraseña de `fcanevaro` y borrarla de `CHAT_HISTORY.md`; `edu_reports` en localStorage; chat por Realtime en vez de polling de 5 s.
 
