@@ -524,7 +524,7 @@ export default function Instruments() {
     const needsCriteria = !['numeric', 'portfolio', 'anecdotal'].includes(instrumentType);
 
     return (
-      <div className="animate-fade-in">
+      <div className="animate-fade-page">
         {/* Barra de herramientas */}
         <div style={{
           background: 'var(--bg-color-surface)',
@@ -1784,7 +1784,7 @@ export default function Instruments() {
       {/* Modal para ver instrumento aplicado */}
       {viewingEvaluation && (
         <div className="modal-overlay animate-fade-in" style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(3px)',
           display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
           padding: '2rem 1rem', zIndex: 1000, overflowY: 'auto'
@@ -1930,7 +1930,7 @@ export default function Instruments() {
         const viSubject = subjects?.find(s => s.id === vi.subjectId || s.id === vi.subject_id);
         return (
           <div className="modal-overlay animate-fade-in" style={{
-            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+            position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
             backgroundColor: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(3px)',
             display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
             padding: '2rem 1rem', zIndex: 1000, overflowY: 'auto'

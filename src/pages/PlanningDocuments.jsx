@@ -302,7 +302,7 @@ export default function PlanningDocuments() {
   }, [contentType]);
 
   return (
-    <div className="animate-fade-in" style={{ display: 'flex', gap: '1.5rem', minHeight: 'calc(100vh - 140px)' }}>
+    <div className="animate-fade-page" style={{ display: 'flex', gap: '1.5rem', minHeight: 'calc(100vh - 140px)' }}>
       {/* Sidebar de navegación */}
       <div style={{
         width: '280px',
@@ -954,7 +954,7 @@ export default function PlanningDocuments() {
       {/* Modal de informes */}
       {showReportsModal && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
           display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
           padding: '4rem 1rem', zIndex: 1000, overflowY: 'auto'
@@ -1084,7 +1084,7 @@ export default function PlanningDocuments() {
       {/* Modal de subida */}
       {showUploadModal && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
           display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
           padding: '4rem 1rem', zIndex: 1000, overflowY: 'auto'
@@ -1285,7 +1285,7 @@ export default function PlanningDocuments() {
 
       {viewingDoc && (!viewingDoc.fileData || !isPdf(viewingDoc)) && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(4px)',
           display: 'flex', justifyContent: 'center', alignItems: 'center',
           padding: '2rem', zIndex: 1100

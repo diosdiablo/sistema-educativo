@@ -221,7 +221,7 @@ export default function Students() {
 
   return (
     <>
-      <div className="animate-fade-in">
+      <div className="animate-fade-page">
         {/* Barra de herramientas */}
         <div style={{
           background: 'var(--bg-color-surface)',
@@ -830,7 +830,7 @@ export default function Students() {
       {/* Modal de ver estudiante */}
       {viewingStudent && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.6)', 
           backdropFilter: 'blur(4px)',
           display: 'flex', justifyContent: 'center',
@@ -926,7 +926,7 @@ export default function Students() {
       {/* Modal de confirmación */}
       {showConfirmModal && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.6)', 
           backdropFilter: 'blur(4px)',
           display: 'flex', justifyContent: 'center',
@@ -989,7 +989,7 @@ export default function Students() {
       {/* Modal de Sorteo de Estudiante */}
       {showRandomModal && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.6)', 
           backdropFilter: 'blur(8px)',
           display: 'flex', justifyContent: 'center',

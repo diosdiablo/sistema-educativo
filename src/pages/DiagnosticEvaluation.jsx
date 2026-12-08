@@ -508,7 +508,7 @@ td, th { border: 1px solid #000; padding: 4px 6px; }
   };
 
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-page">
       {/* Barra de herramientas */}
       <div style={{
         background: 'var(--bg-color-surface)',
@@ -919,7 +919,7 @@ td, th { border: 1px solid #000; padding: 4px 6px; }
       {/* Modal de Rúbrica */}
       {showRubricModal && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
           display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
           padding: '2rem 1rem', zIndex: 1000, overflowY: 'auto'

@@ -203,7 +203,7 @@ export default function SchoolCalendar() {
   }, []);
 
   return (
-    <div className="animate-fade-in">
+    <div className="animate-fade-page">
       {/* Calendar card */}
       <div style={{ background: 'var(--bg-color-surface)', borderRadius: '12px', boxShadow: '0 1px 3px rgba(0,0,0,0.12)', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
         {/* Toolbar */}
@@ -375,7 +375,7 @@ export default function SchoolCalendar() {
       {/* Modal de evento */}
       {showForm && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          position: 'fixed', top: 0, left: 'var(--content-left)', right: 0, bottom: 0,
           background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)',
           display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
           padding: '4rem 1rem', zIndex: 1000
