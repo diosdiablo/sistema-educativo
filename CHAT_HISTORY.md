@@ -45,7 +45,22 @@ Decisión del usuario: la opción más simple, **sin PIN**. Nadie crea, pierde n
 
 **Cobertura real de la regla nueva** (`scripts/diag-portal-cobertura.mjs`): **156 de 191 alumnos pueden entrar (138 apoderados)**; quedan **26 sin DNI válido** y **9 con DNI pero sin fecha interpretable**. Por sección: 5° A 8, 3° C 8, 5° C 7, 1° A 4, 3° B 3, 5° B 3, 1° B 1, 3° D 1. Es limpieza de fichas que deben hacer los tutores (el PIN no lo arregla).
 
-**Orden de despliegue**: primero la SQL en Supabase (si el frontend va antes, el portal queda sin poder validar), después `git push`. Pendiente de verificar en producción con un alumno temporal (login ok, fecha incorrecta rechazada, 5 intentos → bloqueo, y la llamada vieja de 1 argumento ya no existe).
+**Desplegado y verificado** (commits `ee9ad7a` front + `423f0be` script). Orden usado: primero la SQL del usuario en Supabase, después el push. El usuario ejecutó `migrations/006_parent_portal_security.sql` y quedó `Success`.
+
+En la base (`scripts/diag-portal-verificar.mjs`, alumno temporal `zz_portal_temp` / DNI 99990001, borrado al final):
+
+| # | Prueba | Resultado |
+|---|---|---|
+| 1 | Llamada vieja con **solo el DNI** | 🔒 `ok:false`, 0 alumnos (la puerta de antes ya no existe) |
+| 2 | DNI + fecha correcta | ✅ `ok:true`, 1 hijo (la fecha estaba guardada como `7/3/2011`, el normalizador la iguala a `2011-03-07`) |
+| 3 | `parent_portal` con fecha correcta | ✅ 1 alumno + asistencia/notas |
+| 4 | Fecha incorrecta | ✅ `ok:false` / `datos` |
+| 5 | Quinto intento fallido | ✅ `bloqueado` |
+| 6 | Fecha correcta durante el bloqueo | ✅ sigue `bloqueado` |
+
+En la pantalla de producción (`/parent`, alumno temporal): el campo nuevo aparece, la máscara convierte `08032011` en `08/03/2011`, la fecha incorrecta muestra *"El DNI o la fecha de nacimiento no coinciden"*, la correcta entra al panel con el alumno y las materias, y el bloqueo se ve como *"Demasiados intentos fallidos. Espera 15 minutos y volvé a probar."* Al tocar **Salir** se borran `edu_parent_dni` y `edu_parent_birth`. Limpieza final: 0 filas temporales, 191 alumnos intactos.
+
+**Lo que queda de este tema**: ninguna decisión pendiente. Solo la limpieza de fichas (35 alumnos) que deben hacer los tutores.
 
 
 
