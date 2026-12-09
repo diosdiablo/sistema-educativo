@@ -348,9 +348,36 @@ const [grades, setGrades] = useState(() => loadData('edu_grades', []));
       codigo,
       codigoCorto: `I.E.P. ${codigo}`,
       logoUrl: viewCiclo?.logo_url || null,
-      cicloNombre: viewCiclo?.nombre || ''
+      cicloNombre: viewCiclo?.nombre || '',
+      // Identidad visual por ciclo (migración 008). Sin cargar, se usan
+      // los colores actuales para que el ciclo vigente no cambie de aspecto.
+      colorSidebar: viewCiclo?.color_sidebar || '#004d4d',
+      colorAcento: viewCiclo?.color_acento || '#1a73e8',
+      codigoModular: viewCiclo?.codigo_modular || '',
+      nivel: viewCiclo?.nivel || 'SECUNDARIA',
+      plantillaRegistroUrl: viewCiclo?.plantilla_registro_url || null,
+      plantillaRegNotasUrl: viewCiclo?.plantilla_regnotas_url || null
     };
   }, [viewCiclo]);
+
+  // Los colores y el título salen del ciclo que se está viendo. El
+  // ícono/nombre de la PWA instalada no cambia (es de build).
+  useEffect(() => {
+    const root = document.documentElement;
+    const hex = /^#[0-9a-fA-F]{6}$/;
+    if (hex.test(schoolBranding.colorSidebar)) {
+      root.style.setProperty('--sidebar-bg', schoolBranding.colorSidebar);
+      const theme = document.querySelector('meta[name="theme-color"]');
+      if (theme) theme.setAttribute('content', schoolBranding.colorSidebar);
+    }
+    if (hex.test(schoolBranding.colorAcento)) {
+      root.style.setProperty('--accent-primary', schoolBranding.colorAcento);
+      root.style.setProperty('--accent-hover', `color-mix(in srgb, ${schoolBranding.colorAcento} 82%, black)`);
+    }
+    document.title = `${schoolBranding.nombre} ${schoolBranding.codigo} - Sistema Educativo`;
+    const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+    if (appleTitle) appleTitle.setAttribute('content', schoolBranding.nombre);
+  }, [schoolBranding]);
 
   // Se lee también sin sesión para que el login muestre el colegio correcto.
   useEffect(() => {
@@ -2758,7 +2785,7 @@ useEffect(() => {
     currentUserIdRef.current = currentUser?.id || null;
   }, [currentUser]);
 
-  const cerrarCiclo = useCallback(async ({ nombre, anio, colegio, colegioCorto, codigo, logoUrl }) => {
+  const cerrarCiclo = useCallback(async ({ nombre, anio, colegio, colegioCorto, codigo, logoUrl, colorSidebar, colorAcento, codigoModular, nivel }) => {
     if (!(currentUser?.role === 'admin' || currentUser?.username === 'admin')) {
       throw new Error('Solo el administrador puede cerrar el ciclo.');
     }
@@ -2782,6 +2809,10 @@ useEffect(() => {
       colegio_corto: colegioCorto || activo.colegio_corto,
       codigo: codigo || activo.codigo,
       logo_url: logoUrl || null,
+      color_sidebar: colorSidebar || activo.color_sidebar || '#004d4d',
+      color_acento: colorAcento || activo.color_acento || '#1a73e8',
+      codigo_modular: codigoModular || null,
+      nivel: nivel || activo.nivel || 'SECUNDARIA',
       estado: 'activo'
     });
     if (errNuevo) {
@@ -2793,6 +2824,34 @@ useEffect(() => {
     try { localStorage.removeItem('edu_ciclo_vista'); } catch { /* sin storage */ }
     window.location.reload();
   }, [ciclos, currentUser]);
+
+  // Edita nombre/código/colores/logo/plantillas de un ciclo ya creado,
+  // para corregir la identidad sin SQL y sin cerrar/abrir de nuevo.
+  const actualizarIdentidadCiclo = useCallback(async (cicloId, identidad = {}) => {
+    if (!(currentUser?.role === 'admin' || currentUser?.username === 'admin')) {
+      throw new Error('Solo el administrador puede editar la identidad del ciclo.');
+    }
+    if (!cicloId) throw new Error('Falta el ciclo a editar.');
+
+    const payload = { updated_at: new Date().toISOString() };
+    if (identidad.nombre !== undefined) payload.nombre = identidad.nombre;
+    if (identidad.anio !== undefined) payload.anio = identidad.anio;
+    if (identidad.colegio !== undefined) payload.colegio = identidad.colegio || null;
+    if (identidad.colegioCorto !== undefined) payload.colegio_corto = identidad.colegioCorto || null;
+    if (identidad.codigo !== undefined) payload.codigo = identidad.codigo || null;
+    if (identidad.logoUrl !== undefined) payload.logo_url = identidad.logoUrl || null;
+    if (identidad.colorSidebar !== undefined) payload.color_sidebar = identidad.colorSidebar || null;
+    if (identidad.colorAcento !== undefined) payload.color_acento = identidad.colorAcento || null;
+    if (identidad.codigoModular !== undefined) payload.codigo_modular = identidad.codigoModular || null;
+    if (identidad.nivel !== undefined) payload.nivel = identidad.nivel || null;
+    if (identidad.plantillaRegistroUrl !== undefined) payload.plantilla_registro_url = identidad.plantillaRegistroUrl || null;
+    if (identidad.plantillaRegNotasUrl !== undefined) payload.plantilla_regnotas_url = identidad.plantillaRegNotasUrl || null;
+
+    const { error } = await supabase.from('ciclos').update(payload).eq('id', cicloId);
+    if (error) throw error;
+
+    setCiclos(prev => prev.map(c => (c.id === cicloId ? { ...c, ...payload } : c)));
+  }, [currentUser]);
 
   const baseValue = {
     isOnline, isLoading, syncStatus, pendingCount, retryPendingWrites,
@@ -2822,7 +2881,7 @@ useEffect(() => {
     isAssistant: currentUser?.role === 'assistant',
     // Ciclos
     ciclos, activeCiclo, activeCicloId, viewCiclo, viewCicloId: viewCicloIdState,
-    setViewCicloId, cerrarCiclo, soloLectura, schoolBranding
+    setViewCicloId, cerrarCiclo, actualizarIdentidadCiclo, soloLectura, schoolBranding
   };
 
 

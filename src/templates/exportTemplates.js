@@ -533,7 +533,7 @@ export const exportTemplateAuxiliar = async (
   const subject = subjects.find(s => s.id === subjectId);
   if (!subject) return null;
 
-  const resp = await fetch('/templates/plantilla-registro-auxiliar.xlsx');
+  const resp = await fetch(config.plantillaRegistroUrl || '/templates/plantilla-registro-auxiliar.xlsx');
   const buf = await resp.arrayBuffer();
   const zip = await JSZip.loadAsync(buf);
   let xml = await zip.file('xl/worksheets/sheet1.xml').async('string');
@@ -557,7 +557,7 @@ export const exportTemplateAuxiliar = async (
     xml = xml.replace(trimestreRe, '$1><is><t>BIMESTRE</t></is></c>');
   }
 
-  const newTitle = `REGISTRO AUXILIAR DE EVALUACIÓN ${year} - SECUNDARIA`;
+  const newTitle = `REGISTRO AUXILIAR DE EVALUACIÓN ${year} - ${config.nivel || 'SECUNDARIA'}`;
   const titleRe = /(<c r="D1"[^>]*>)(?:<v>[^<]*<\/v>|<is>[^<]*<\/is>)?<\/c>/;
   if (titleRe.test(xml)) {
     xml = xml.replace(titleRe, '$1><is><t>' + escapeXml(newTitle) + '</t></is></c>');
@@ -748,7 +748,7 @@ export const exportRegNotas = async (
   const subject = subjects.find(s => s.id === subjectId);
   if (!subject) return null;
 
-  const resp = await fetch('/templates/RegNotas_05790860_20_F02026_B2_9156.xlsx');
+  const resp = await fetch(config.plantillaRegNotasUrl || '/templates/RegNotas_05790860_20_F02026_B2_9156.xlsx');
   const buf = await resp.arrayBuffer();
   const zip = await JSZip.loadAsync(buf);
   let xml1 = await zip.file('xl/worksheets/sheet1.xml').async('string');

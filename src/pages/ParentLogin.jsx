@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useStore } from '../context/StoreContext';
 import { normalizeDni } from '../utils/dni';
 import { requestParentLogin } from '../lib/parentPortal';
 import { Users, ArrowRight, AlertCircle, CalendarDays } from 'lucide-react';
@@ -7,6 +8,7 @@ import Logo from '../assets/logo.png';
 
 export default function ParentLogin() {
   const navigate = useNavigate();
+  const { schoolBranding } = useStore();
   const [dni, setDni] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [error, setError] = useState('');
@@ -89,11 +91,16 @@ export default function ParentLogin() {
             background: 'var(--surface-muted)',
             marginBottom: '1rem'
           }}>
-            <img src={Logo} alt="Logo" style={{ width: '48px', height: '48px', objectFit: 'contain' }} />
+            <img src={schoolBranding?.logoUrl || Logo} alt="Logo del colegio" style={{ width: '48px', height: '48px', objectFit: 'contain' }} />
           </div>
           <h2 style={{ fontSize: '1.5rem', fontWeight: 400, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.02em' }}>
             Portal para Padres
           </h2>
+          {schoolBranding?.colegio && (
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '0.4rem', marginBottom: 0 }}>
+              {schoolBranding.colegio}
+            </p>
+          )}
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.5rem' }}>
             Ingresa tu DNI y la fecha de nacimiento de tu hijo o hija
           </p>

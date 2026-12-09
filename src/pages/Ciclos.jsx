@@ -1,6 +1,7 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useStore } from '../context/StoreContext';
-import { CalendarRange, CheckCircle2, Eye, ArrowLeft, AlertTriangle, Lock, School } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import { CalendarRange, CheckCircle2, Eye, ArrowLeft, AlertTriangle, Lock, School, Upload, Save } from 'lucide-react';
 
 const CARD = {
   background: 'var(--bg-color-surface)',
@@ -9,10 +10,31 @@ const CARD = {
   padding: '1.25rem'
 };
 
+const HEX_OK = /^#[0-9a-fA-F]{6}$/;
+
+function ColorField({ label, value, onChange, inputStyle, labelStyle }) {
+  const pickerValue = HEX_OK.test(value || '') ? value : '#004d4d';
+  return (
+    <div>
+      <label style={labelStyle}>{label}</label>
+      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <input
+          type="color"
+          value={pickerValue}
+          onChange={(e) => onChange(e.target.value)}
+          style={{ width: '44px', height: '38px', padding: 0, border: '1px solid var(--border-color)', borderRadius: '10px', background: 'none', cursor: 'pointer' }}
+        />
+        <input value={value} onChange={(e) => onChange(e.target.value)} style={inputStyle} placeholder="#004d4d" />
+      </div>
+      <span style={{ display: 'inline-block', width: '14px', height: '14px', borderRadius: '50%', background: pickerValue, border: '1px solid var(--border-color)', marginTop: '0.35rem' }} />
+    </div>
+  );
+}
+
 export default function Ciclos() {
   const {
     ciclos = [], activeCiclo, viewCiclo, viewCicloId,
-    setViewCicloId, cerrarCiclo, soloLectura, isAdmin
+    setViewCicloId, cerrarCiclo, actualizarIdentidadCiclo, soloLectura, isAdmin
   } = useStore();
 
   const siguienteAnio = (activeCiclo?.anio || new Date().getFullYear()) + 1;
@@ -22,11 +44,67 @@ export default function Ciclos() {
     colegio: activeCiclo?.colegio || '',
     colegioCorto: activeCiclo?.colegio_corto || '',
     codigo: activeCiclo?.codigo || '',
+    codigoModular: '',
+    nivel: 'SECUNDARIA',
+    colorSidebar: '#004d4d',
+    colorAcento: '#1a73e8',
     logoUrl: '',
     confirmado: false
   });
   const [error, setError] = useState('');
   const [cerrando, setCerrando] = useState(false);
+
+  // Identidad editable del ciclo activo (colores, logo, plantillas).
+  const [identidad, setIdentidad] = useState({
+    colegio: '', colegioCorto: '', codigo: '', codigoModular: '', nivel: 'SECUNDARIA',
+    colorSidebar: '#004d4d', colorAcento: '#1a73e8', logoUrl: '',
+    plantillaRegistroUrl: '', plantillaRegNotasUrl: ''
+  });
+  const [errorIdentidad, setErrorIdentidad] = useState('');
+  const [mensajeIdentidad, setMensajeIdentidad] = useState('');
+  const [guardandoIdentidad, setGuardandoIdentidad] = useState(false);
+  const identidadCargadaPara = useRef(null);
+  const [subiendoLogo, setSubiendoLogo] = useState(false);
+
+  useEffect(() => {
+    if (activeCiclo && identidadCargadaPara.current !== activeCiclo.id) {
+      identidadCargadaPara.current = activeCiclo.id;
+      setIdentidad({
+        colegio: activeCiclo.colegio || '',
+        colegioCorto: activeCiclo.colegio_corto || '',
+        codigo: activeCiclo.codigo || '',
+        codigoModular: activeCiclo.codigo_modular || '',
+        nivel: activeCiclo.nivel || 'SECUNDARIA',
+        colorSidebar: activeCiclo.color_sidebar || '#004d4d',
+        colorAcento: activeCiclo.color_acento || '#1a73e8',
+        logoUrl: activeCiclo.logo_url || '',
+        plantillaRegistroUrl: activeCiclo.plantilla_registro_url || '',
+        plantillaRegNotasUrl: activeCiclo.plantilla_regnotas_url || ''
+      });
+    }
+  }, [activeCiclo]);
+
+  const subirLogo = async (file, alSubir) => {
+    if (!file) return;
+    setSubiendoLogo(true);
+    try {
+      const nombreArchivo = file.name.replace(/[^\w.-]+/g, '_');
+      const path = `logos/${Date.now()}-${nombreArchivo}`;
+      const { error: errUpload } = await supabase.storage.from('branding').upload(path, file, {
+        upsert: false,
+        contentType: file.type || undefined
+      });
+      if (errUpload) throw errUpload;
+      const { data } = supabase.storage.from('branding').getPublicUrl(path);
+      alSubir(data.publicUrl);
+    } catch (err) {
+      const msg = `No se pudo subir el logo: ${err?.message || err}. Si el bucket "branding" no existe, ejecutá migrations/008_identidad_ciclo.sql.`;
+      setError(msg);
+      setErrorIdentidad(msg);
+    } finally {
+      setSubiendoLogo(false);
+    }
+  };
 
   const ordenados = useMemo(
     () => [...ciclos].sort((a, b) => (b.anio || 0) - (a.anio || 0)),
@@ -38,10 +116,46 @@ export default function Ciclos() {
     setForm(prev => ({ ...prev, [campo]: valor }));
   };
 
+  const setIdentidadCampo = (campo) => (e) => {
+    setIdentidad(prev => ({ ...prev, [campo]: e.target.value }));
+  };
+
+  const handleGuardarIdentidad = async (e) => {
+    e.preventDefault();
+    setErrorIdentidad('');
+    setMensajeIdentidad('');
+    if (!HEX_OK.test(identidad.colorSidebar)) { setErrorIdentidad('El color del menú lateral debe ser un código hex como #004d4d.'); return; }
+    if (!HEX_OK.test(identidad.colorAcento)) { setErrorIdentidad('El color de botones y enlaces debe ser un código hex como #1a73e8.'); return; }
+    setGuardandoIdentidad(true);
+    try {
+      await actualizarIdentidadCiclo(activeCiclo.id, {
+        colegio: identidad.colegio.trim(),
+        colegioCorto: identidad.colegioCorto.trim(),
+        codigo: identidad.codigo.trim(),
+        codigoModular: identidad.codigoModular.trim(),
+        nivel: identidad.nivel,
+        colorSidebar: identidad.colorSidebar.trim(),
+        colorAcento: identidad.colorAcento.trim(),
+        logoUrl: identidad.logoUrl.trim(),
+        plantillaRegistroUrl: identidad.plantillaRegistroUrl.trim(),
+        plantillaRegNotasUrl: identidad.plantillaRegNotasUrl.trim()
+      });
+      setMensajeIdentidad('Identidad guardada. La app ya muestra los colores, el nombre y el logo nuevos.');
+    } catch (err) {
+      setErrorIdentidad(
+        `${err?.message || 'No se pudo guardar la identidad.'} Si el mensaje habla de columnas inexistentes, ejecutá migrations/008_identidad_ciclo.sql.`
+      );
+    } finally {
+      setGuardandoIdentidad(false);
+    }
+  };
+
   const handleCerrar = async (e) => {
     e.preventDefault();
     setError('');
     if (!form.confirmado) { setError('Marcá la casilla para confirmar que entendés qué hace.'); return; }
+    if (!HEX_OK.test(form.colorSidebar)) { setError('El color del menú lateral debe ser un código hex como #004d4d.'); return; }
+    if (!HEX_OK.test(form.colorAcento)) { setError('El color de botones y enlaces debe ser un código hex como #1a73e8.'); return; }
     setCerrando(true);
     try {
       await cerrarCiclo({
@@ -50,7 +164,11 @@ export default function Ciclos() {
         colegio: form.colegio.trim(),
         colegioCorto: form.colegioCorto.trim(),
         codigo: form.codigo.trim(),
-        logoUrl: form.logoUrl.trim()
+        logoUrl: form.logoUrl.trim(),
+        colorSidebar: form.colorSidebar.trim(),
+        colorAcento: form.colorAcento.trim(),
+        codigoModular: form.codigoModular.trim(),
+        nivel: form.nivel
       });
     } catch (err) {
       setError(err?.message || 'No se pudo cerrar el ciclo.');
@@ -128,6 +246,12 @@ export default function Ciclos() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
                 <School size={16} style={{ color: 'var(--accent-primary)' }} />
                 <strong style={{ fontSize: '1rem' }}>{c.nombre}</strong>
+                {c.color_sidebar && (
+                  <span
+                    title={`Color del menú: ${c.color_sidebar}`}
+                    style={{ width: '14px', height: '14px', borderRadius: '50%', background: c.color_sidebar, border: '1px solid var(--border-color)', display: 'inline-block' }}
+                  />
+                )}
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
                 {c.colegio || 'Sin colegio definido'}
@@ -192,9 +316,58 @@ export default function Ciclos() {
             </div>
           </div>
 
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <div>
+              <label style={labelStyle}>Código modular (para los registros, opcional)</label>
+              <input value={form.codigoModular} onChange={set('codigoModular')} style={inputStyle} placeholder="0579086-0" />
+            </div>
+            <div>
+              <label style={labelStyle}>Nivel</label>
+              <select value={form.nivel} onChange={set('nivel')} style={inputStyle}>
+                <option value="SECUNDARIA">SECUNDARIA</option>
+                <option value="PRIMARIA">PRIMARIA</option>
+                <option value="INICIAL">INICIAL</option>
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <ColorField
+              label="Color del menú lateral"
+              value={form.colorSidebar}
+              onChange={(valor) => setForm(prev => ({ ...prev, colorSidebar: valor }))}
+              inputStyle={inputStyle}
+              labelStyle={labelStyle}
+            />
+            <ColorField
+              label="Color de botones y enlaces"
+              value={form.colorAcento}
+              onChange={(valor) => setForm(prev => ({ ...prev, colorAcento: valor }))}
+              inputStyle={inputStyle}
+              labelStyle={labelStyle}
+            />
+          </div>
+
           <div style={{ marginBottom: '1rem' }}>
-            <label style={labelStyle}>Logo (dirección de la imagen, opcional)</label>
-            <input value={form.logoUrl} onChange={set('logoUrl')} style={inputStyle} placeholder="https://..." />
+            <label style={labelStyle}>Logo: subir imagen o pegar dirección</label>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={subiendoLogo}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) subirLogo(file, (url) => setForm(prev => ({ ...prev, logoUrl: url })));
+                  e.target.value = '';
+                }}
+                style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}
+              />
+              {subiendoLogo && <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Subiendo…</span>}
+            </div>
+            <input value={form.logoUrl} onChange={set('logoUrl')} style={{ ...inputStyle, marginTop: '0.5rem' }} placeholder="https://..." />
+            {form.logoUrl && (
+              <img src={form.logoUrl} alt="Logo del ciclo nuevo" style={{ width: '56px', height: '56px', objectFit: 'contain', marginTop: '0.5rem' }} />
+            )}
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.3rem' }}>
               Si lo dejás vacío se usa el logo actual.
             </div>
@@ -215,9 +388,133 @@ export default function Ciclos() {
             </div>
           )}
 
-          <button type="submit" className="btn-primary" disabled={cerrando}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', borderRadius: '20px', fontSize: '0.9rem', opacity: cerrando ? 0.7 : 1 }}>
+          <button type="submit" className="btn-primary" disabled={cerrando || subiendoLogo}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', borderRadius: '20px', fontSize: '0.9rem', opacity: (cerrando || subiendoLogo) ? 0.7 : 1 }}>
             <CalendarRange size={18} /> {cerrando ? 'Cerrando...' : `Cerrar ${activeCiclo.nombre} y abrir ${form.anio}`}
+          </button>
+        </form>
+      )}
+
+      {isAdmin && activeCiclo && !soloLectura && (
+        <form onSubmit={handleGuardarIdentidad} style={{ ...CARD, maxWidth: '720px', marginTop: '1.5rem' }}>
+          <h3 style={{ margin: '0 0 0.25rem 0', fontSize: '1.1rem', fontWeight: 500 }}>
+            Identidad de {activeCiclo.nombre}
+          </h3>
+          <p style={{ margin: '0 0 1rem 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+            Nombre, código, colores y logo que ve toda la app (menú, login, portal de padres y encabezados).
+            Lo guardás acá y se aplica al instante, sin tocar código.
+          </p>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <div>
+              <label style={labelStyle}>Colegio (encabezado de boletas y registros)</label>
+              <input value={identidad.colegio} onChange={setIdentidadCampo('colegio')} style={inputStyle} placeholder="I.E.P. AGROPECUARIO 110 - YURIMAGUAS" />
+            </div>
+            <div>
+              <label style={labelStyle}>Nombre corto (menú y login)</label>
+              <input value={identidad.colegioCorto} onChange={setIdentidadCampo('colegioCorto')} style={inputStyle} placeholder="Portal Agro" />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <div>
+              <label style={labelStyle}>Código del colegio</label>
+              <input value={identidad.codigo} onChange={setIdentidadCampo('codigo')} style={inputStyle} placeholder="110" />
+            </div>
+            <div>
+              <label style={labelStyle}>Código modular</label>
+              <input value={identidad.codigoModular} onChange={setIdentidadCampo('codigoModular')} style={inputStyle} placeholder="0579086-0" />
+            </div>
+            <div>
+              <label style={labelStyle}>Nivel</label>
+              <select value={identidad.nivel} onChange={setIdentidadCampo('nivel')} style={inputStyle}>
+                <option value="SECUNDARIA">SECUNDARIA</option>
+                <option value="PRIMARIA">PRIMARIA</option>
+                <option value="INICIAL">INICIAL</option>
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <ColorField
+              label="Color del menú lateral"
+              value={identidad.colorSidebar}
+              onChange={(valor) => setIdentidad(prev => ({ ...prev, colorSidebar: valor }))}
+              inputStyle={inputStyle}
+              labelStyle={labelStyle}
+            />
+            <ColorField
+              label="Color de botones y enlaces"
+              value={identidad.colorAcento}
+              onChange={(valor) => setIdentidad(prev => ({ ...prev, colorAcento: valor }))}
+              inputStyle={inputStyle}
+              labelStyle={labelStyle}
+            />
+          </div>
+
+          <div style={{ marginBottom: '0.75rem' }}>
+            <label style={labelStyle}>Logo: subir imagen o pegar dirección</label>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <Upload size={15} style={{ color: 'var(--text-secondary)' }} />
+              <input
+                type="file"
+                accept="image/*"
+                disabled={subiendoLogo}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) subirLogo(file, (url) => setIdentidad(prev => ({ ...prev, logoUrl: url })));
+                  e.target.value = '';
+                }}
+                style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}
+              />
+              {subiendoLogo && <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Subiendo…</span>}
+            </div>
+            <input value={identidad.logoUrl} onChange={setIdentidadCampo('logoUrl')} style={{ ...inputStyle, marginTop: '0.5rem' }} placeholder="https://..." />
+            {identidad.logoUrl && (
+              <img src={identidad.logoUrl} alt="Logo del ciclo activo" style={{ width: '56px', height: '56px', objectFit: 'contain', marginTop: '0.5rem' }} />
+            )}
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.3rem' }}>
+              Vacío = se usa el logo que trae la app.
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+            <div>
+              <label style={labelStyle}>Plantilla del Registro Auxiliar (dirección del archivo, opcional)</label>
+              <input value={identidad.plantillaRegistroUrl} onChange={setIdentidadCampo('plantillaRegistroUrl')} style={inputStyle} placeholder="Vacío = plantilla actual" />
+            </div>
+            <div>
+              <label style={labelStyle}>Plantilla RegNotas (dirección del archivo, opcional)</label>
+              <input value={identidad.plantillaRegNotasUrl} onChange={setIdentidadCampo('plantillaRegNotasUrl')} style={inputStyle} placeholder="Vacío = plantilla actual" />
+            </div>
+          </div>
+          <p style={{ margin: '0 0 1rem 0', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+            Las plantillas propias se definen al abrir el ciclo nuevo, con el archivo del colegio en mano.
+            Vacío se exporta con el formato actual.
+          </p>
+
+          {errorIdentidad && (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem',
+              padding: '0.6rem 0.8rem', borderRadius: '10px', fontSize: '0.82rem',
+              background: 'var(--danger-tint-bg, #fce8e6)', color: 'var(--danger-tint-fg, #d93025)'
+            }}>
+              <AlertTriangle size={16} /> {errorIdentidad}
+            </div>
+          )}
+          {mensajeIdentidad && (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem',
+              padding: '0.6rem 0.8rem', borderRadius: '10px', fontSize: '0.82rem',
+              background: 'var(--success-tint-bg, #e6f4ea)', color: 'var(--success-tint-fg, #188038)'
+            }}>
+              <CheckCircle2 size={16} /> {mensajeIdentidad}
+            </div>
+          )}
+
+          <button type="submit" className="btn-primary" disabled={guardandoIdentidad || subiendoLogo}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 1.25rem', borderRadius: '20px', fontSize: '0.9rem', opacity: (guardandoIdentidad || subiendoLogo) ? 0.7 : 1 }}>
+            <Save size={16} /> {guardandoIdentidad ? 'Guardando...' : 'Guardar identidad'}
           </button>
         </form>
       )}

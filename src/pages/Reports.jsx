@@ -176,7 +176,7 @@ const Reports = () => {
       classStudents, instrumentEvaluations, subjects,
       selectedSubjectFinal, selectedPeriodFinal,
       selectedClassFinal, periodLabel,
-      { iep: schoolBranding?.colegio || 'I.E.P. AGROPECUARIO 110 - YURIMAGUAS', docente: currentUser?.name || '', seccion, grado }
+      { iep: schoolBranding?.colegio || 'I.E.P. AGROPECUARIO 110 - YURIMAGUAS', docente: currentUser?.name || '', seccion, grado, nivel: schoolBranding?.nivel, codigoModular: schoolBranding?.codigoModular, plantillaRegNotasUrl: schoolBranding?.plantillaRegNotasUrl }
     );
     if (!buf) {
       alert('No se pudo generar el reporte');
@@ -220,7 +220,7 @@ const Reports = () => {
       classStudents, instrumentEvaluations, subjects,
       selectedSubjectAux, selectedPeriodAux,
       selectedClassAux, periodLabel,
-      { iep: schoolBranding?.colegio || 'I.E.P. AGROPECUARIO 110 - YURIMAGUAS', docente: currentUser?.name || '', seccion, grado },
+      { iep: schoolBranding?.colegio || 'I.E.P. AGROPECUARIO 110 - YURIMAGUAS', docente: currentUser?.name || '', seccion, grado, nivel: schoolBranding?.nivel, codigoModular: schoolBranding?.codigoModular, plantillaRegistroUrl: schoolBranding?.plantillaRegistroUrl },
       grades
     );
     if (!buf) {
