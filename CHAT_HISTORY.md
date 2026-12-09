@@ -1,6 +1,22 @@
 # Historial de Chat - Sistema Educativo
 
 ## Sesión 2026-12-09
+### Analisis: usar la app en otra escuela el proximo año
+
+Consulta del usuario: piensa usar la app en **otra escuela en 2027**, con docentes, alumnos y padres nuevos (no es continuar la misma).
+
+Estado del codigo medido:
+- **No hay multi-colegio**: ninguna tabla tiene `school_id`; `users`, `students`, `classes`, `grades`, `attendance`, `curriculum`, `period_dates`, etc. son una sola escuela. Las funciones del portal de padres tambien asumen una sola base.
+- **La marca esta escrita a mano en 6 lugares**: `App.jsx` (lineas 83-84 y 285: "Portal Agro" / "I.E.P. 110"), `Login.jsx:56`, `BoletaNotas.jsx:195` y `455` ("I.E.P. 110 - PORTAL AGRO"), `DiagnosticEvaluation.jsx:331` ("I.E.P. AGROPECUARIO 110 - YURIMAGUAS"), mas `src/assets/logo.png`.
+- **Lo que si se reutiliza tal cual**: catalogo CNEB (12 areas, competencias), 4 bimestres, instrumentos, boletas, planificacion, diagnostico. Eso es nacional, no de la escuela.
+- Datos actuales: 21 secciones (1°-5° A-E), 12 areas, 4 periodos, 3 usuarios reales, 191 alumnos.
+- **No existe el concepto de "año escolar"**: `grades` y `attendance` no tienen año; en la misma escuela, el año siguiente pisaria lo anterior. Para otra escuela no importa (base nueva), pero para 2027 en la actual si.
+- `supabase-schema.sql` no trae seed del catalogo; los datos se cargaron aparte (imports manuales), asi que una escuela nueva necesita un bootstrap.
+
+Opciones evaluadas: (A) segundo entorno (nuevo proyecto Supabase + nuevo proyecto Vercel, mismo repo) = aislado, sin riesgo, ~1 dia la primera vez; (B) multi-tenant con `school_id` + RLS reescrito = semanas y riesgo de fuga cruzada entre colegios. Recomendada A ahora; B solo con 5+ colegios y alguien operando.
+
+Pendiente de decision del usuario: nivel y tamaño de la escuela nueva (¿secundaria con las mismas 12 areas?) y si se prepara ya la configuracion por escuela + bootstrap + guia de despliegue.
+
 
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
 
