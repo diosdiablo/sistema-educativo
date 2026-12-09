@@ -68,6 +68,18 @@ Datos intactos: **191 alumnos, 2409 evaluaciones, 91 asistencias, 58 eventos, 3 
 
 **Nota para cuando se integre el rework**: `BoletaNotas.jsx` (líneas 195 y 455) todavía tiene "I.E.P. 110 - PORTAL AGRO" escrito a mano; como ese archivo está en el rework sin commitear, no se tocó. Ahí se aplica `schoolBranding` después.
 
+### Identidad por ciclo para la otra escuela (diseño propuesto, pendiente de aprobación)
+
+Consulta del usuario: al iniciar el ciclo en otra escuela, ¿cómo se manejan diseño, colores, logos y formatos de registro de evaluación? Decisiones tomadas el 2026-12-09:
+
+- La escuela nueva es **secundaria igual** (áreas/competencias y título del registro siguen sirviendo).
+- **Identidad completa por ciclo**: colores, logo, nombre y código configurables desde la pantalla Ciclos, no a mano en el código.
+- Los **formatos de registro se deciden al abrir 2027**: por ahora se dejan los campos preparados (código modular, nivel, URL de plantilla) y el mapeo de celdas se adapta con el archivo real en mano.
+
+Estado verificado en el código: ya salen del ciclo el nombre largo/corto, el código y `logo_url` (sidebar, móvil, login de personal, Reports celda `M3` y Diagnóstico). Todavía fijos: `--sidebar-bg: #004d4d` (`src/index.css:14`), los `#004d4d` y el encabezado "I.E.P. 110 - PORTAL AGRO" de `BoletaNotas.jsx` (rework sin commitear, no tocar), el logo importado en `ParentLogin.jsx:92` y el `<title>`/PWA de `index.html`. El Registro Auxiliar usa plantilla única con el nombre del colegio inyectado; el RegNotas usa un `.xlsx` con el código modular 0579086 viejo incrustado y no inyecta institución/código/año.
+
+Diseño corto propuesto (bounded, pendiente de "sí" del usuario): migración `008` con `color_sidebar`, `color_acento`, `codigo_modular`, `nivel` y URLs de plantillas en `ciclos` (+ bucket público `branding` para subir el logo); `StoreContext` aplica las CSS vars y el título/`theme-color` desde el ciclo; pantalla Ciclos con sección editable "Identidad del ciclo" (también al cerrar/abrir); portal de padres con logo/nombre del ciclo activo. Limitación conocida: el ícono/nombre de la PWA instalada en el celular es de build y no cambia por ciclo sin reinstalar.
+
 
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
 
