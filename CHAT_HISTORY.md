@@ -80,6 +80,16 @@ Estado verificado en el código: ya salen del ciclo el nombre largo/corto, el c�
 
 Diseño corto propuesto (bounded, pendiente de "sí" del usuario): migración `008` con `color_sidebar`, `color_acento`, `codigo_modular`, `nivel` y URLs de plantillas en `ciclos` (+ bucket público `branding` para subir el logo); `StoreContext` aplica las CSS vars y el título/`theme-color` desde el ciclo; pantalla Ciclos con sección editable "Identidad del ciclo" (también al cerrar/abrir); portal de padres con logo/nombre del ciclo activo. Limitación conocida: el ícono/nombre de la PWA instalada en el celular es de build y no cambia por ciclo sin reinstalar.
 
+**Implementado (commit `29e270f`, pusheado a `main`; `npm run build` verde)**. El usuario aprobó el diseño con "sí" el 2026-12-09.
+
+- `migrations/008_identidad_ciclo.sql`: `color_sidebar` (default `#004d4d`), `color_acento` (default `#1a73e8`), `codigo_modular`, `nivel` (default `SECUNDARIA`), `plantilla_registro_url`, `plantilla_regnotas_url`; backfill de `ciclo-2026` (`0579086-0`) y bucket público `branding` (lectura `anon`, escritura solo admin). **Falta que el usuario la ejecute en Supabase**; sin ella la app degrada a los colores actuales.
+- `src/context/StoreContext.jsx`: `schoolBranding` extendido; efecto que aplica `--sidebar-bg`, `--accent-primary`/`--accent-hover` (con `color-mix`), `document.title` y `theme-color` desde el ciclo visto; `cerrarCiclo` acepta los campos nuevos; nueva `actualizarIdentidadCiclo()` solo-admin que actualiza la fila y el estado local.
+- `src/pages/Ciclos.jsx`: el alta de ciclo suma código modular, nivel, selectores de color (picker + hex + muestra) y subida de logo al bucket `branding` con vista previa (fallback: pegar URL); nueva sección "Identidad de <ciclo activo>" editable (nombre, código, modular, nivel, colores, logo y URLs de plantillas). La tarjeta de cada ciclo muestra una muestra del color de su menú.
+- `src/pages/ParentLogin.jsx`: logo y colegio desde `schoolBranding` (fallback `logo.png`).
+- `src/pages/Reports.jsx` + `src/templates/exportTemplates.js`: los exports reciben `nivel`, `codigoModular` y las URLs de plantilla del ciclo; sin URL se usan los archivos actuales de `public/templates`. El mapeo de celdas del RegNotas (institución/código/año) se adapta recién en 2027 con el archivo real.
+- Lint de los archivos tocados: solo errores preexistentes (31 en `StoreContext.jsx`, 4 entre `Reports.jsx`/`exportTemplates.js`), ninguno nuevo.
+- Pendiente tras ejecutar 008: prueba real de guardar identidad (color/logo) con admin temporal y restaurar, y subir un logo al bucket; y al integrar el rework, aplicar `schoolBranding` + `var(--sidebar-bg)` en `BoletaNotas.jsx`.
+
 
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
 
