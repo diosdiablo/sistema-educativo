@@ -88,7 +88,8 @@ Diseño corto propuesto (bounded, pendiente de "sí" del usuario): migración `0
 - `src/pages/ParentLogin.jsx`: logo y colegio desde `schoolBranding` (fallback `logo.png`).
 - `src/pages/Reports.jsx` + `src/templates/exportTemplates.js`: los exports reciben `nivel`, `codigoModular` y las URLs de plantilla del ciclo; sin URL se usan los archivos actuales de `public/templates`. El mapeo de celdas del RegNotas (institución/código/año) se adapta recién en 2027 con el archivo real.
 - Lint de los archivos tocados: solo errores preexistentes (31 en `StoreContext.jsx`, 4 entre `Reports.jsx`/`exportTemplates.js`), ninguno nuevo.
-- Pendiente tras ejecutar 008: prueba real de guardar identidad (color/logo) con admin temporal y restaurar, y subir un logo al bucket; y al integrar el rework, aplicar `schoolBranding` + `var(--sidebar-bg)` en `BoletaNotas.jsx`.
+- **Verificado tras aplicar la 008 (2026-12-09)**, con `scripts/diag-identidad-verificar.mjs` y `scripts/diag-identidad-prueba.mjs` (admin temporal `zz_ciclo_temp`, borrado al final): columnas presentes con los valores de 2026 (`#004d4d`, `#1a73e8`, `0579086-0`, `SECUNDARIA`); el temporal pudo por RLS cambiar los colores y el `logo_url`, `anon` veía el color nuevo en el ciclo activo, subió un logo al bucket `branding` y se leyó sin sesión. Todo restaurado (`logo_url=null`, colores originales), bucket vacío y datos intactos (191 alumnos, 3 usuarios). El GET público inmediato al borrado devolvió 200 por caché del CDN; el listado del bucket confirmó que el objeto ya no existe.
+- Pendiente al integrar el rework: aplicar `schoolBranding` + `var(--sidebar-bg)` en `BoletaNotas.jsx`.
 
 
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
