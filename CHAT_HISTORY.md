@@ -18,6 +18,37 @@ Opciones evaluadas: (A) segundo entorno (nuevo proyecto Supabase + nuevo proyect
 Pendiente de decision del usuario: nivel y tamaño de la escuela nueva (¿secundaria con las mismas 12 areas?) y si se prepara ya la configuracion por escuela + bootstrap + guia de despliegue.
 
 
+### Ciclos escolares: implementado (misma base, sin proyecto nuevo)
+
+Decision del usuario: **no crear otro proyecto**. Reutilizar esta misma app en la otra escuela, con alumnos/padres/docentes nuevos y **sin que se vean los datos del año anterior**. Pidió que lo del año se pueda consultar dentro de la app, y que se haga **ahora** (antes de terminar el año, cuando solo hay un ciclo en la base).
+
+Commit `776b162` (pusheado a `main`). Archivos:
+
+| Archivo | Que hace |
+|---|---|
+| `migrations/007_ciclos.sql` | Tabla `ciclos`, columna `ciclo_id` en 14 tablas del colegio, trigger que sella el ciclo al insertar, RLS (anon solo ve el ciclo activo) y `parent_verify` filtrando por ciclo activo. **Falta ejecutarla en Supabase.** |
+| `src/pages/Ciclos.jsx` | Pantalla nueva: lista los ciclos, deja abrir uno cerrado en solo lectura y formulario "Cerrar 2026 y abrir 2027". |
+| `src/context/StoreContext.jsx` | Carga filtrada por ciclo, sello automático del ciclo al guardar, bloqueo de escritura en ciclos cerrados, `schoolBranding` y `cerrarCiclo()`. |
+| `src/App.jsx` | Ruta `/ciclos` (solo admin), ítem de menú y marca del sidebar/móvil desde `schoolBranding`. |
+| `src/pages/Login.jsx` | Nombre y código del colegio desde `schoolBranding`. |
+| `src/pages/Reports.jsx` | Encabezado de los registros auxiliares desde `ciclo.colegio`. |
+| `src/pages/DiagnosticEvaluation.jsx` | Encabezado del mapa de calor desde `ciclo.colegio`. |
+
+**Como funciona**: se cierra el ciclo → queda `estado='cerrado'` y todo lo suyo se conserva; se crea el ciclo nuevo como `activo` y **arranca vacío**. La app siempre trabaja contra el activo; el admin puede abrir un ciclo cerrado y lo ve en solo lectura. El nombre del colegio, código, nombre corto y logo salen del ciclo, así que el "cambio de logo y formatos" del año nuevo se hace desde la pantalla, no en el código.
+
+**Bugs encontrados y corregidos antes de subir** (los tres habrían mezclado años):
+1. `cerrarCiclo` se referenciaba en `baseValue` antes de declararse → pantalla en blanco ("Cannot access 'cerrarCiclo' before initialization"). Detectado probando en local, no en producción.
+2. El caché de `localStorage` del año anterior seguía visible en el ciclo nuevo (porque la carga vacía no borraba nada). Ahora hay marca `edu_ciclo_cache`: si el ciclo cambió, se limpian las tablas del ciclo antes de cargar.
+3. Los bimestres usaban ids fijos `1..4`: al guardar en el ciclo nuevo se habría pisado la fila del ciclo anterior (y movido su `ciclo_id`). Ahora los ids son `ciclo:periodo` y la migración renombra los existentes.
+4. Extra: los intentos de guardar en un ciclo cerrado se encolaban en `edu_pending_writes` y luego habrían entrado al ciclo activo. Ahora se rechazan sin encolar y se avisa "Estás viendo un ciclo cerrado".
+
+**Probado en local** (`npm run dev`, admin temporal `zz_ciclo_temp`, borrado al final; 191 alumnos y 3 usuarios intactos): la app arranca, el login entra, el dashboard carga los 191 alumnos y `/ciclos` muestra el aviso "ejecutá migrations/007" cuando la tabla no existe. El modo degradado es seguro: si `007` no está, la app se comporta igual que antes.
+
+**Orden**: el frontend ya está en `main`; la migración `007` la debe ejecutar el usuario en Supabase → SQL Editor. Después de ejecutarla queda pendiente la prueba real: cerrar 2026 y abrir 2027 con un admin temporal, comprobar que el ciclo nuevo arranca vacío, que el viejo se abre en solo lectura y que no se puede escribir en él.
+
+**Nota para cuando se integre el rework**: `BoletaNotas.jsx` (líneas 195 y 455) todavía tiene "I.E.P. 110 - PORTAL AGRO" escrito a mano; como ese archivo está en el rework sin commitear, no se tocó. Ahí se aplica `schoolBranding` después.
+
+
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
 
 Pregunta del usuario: *"¿quién crea ese PIN de los padres?"*, y luego el dato de escala: **40 docentes → ~500 alumnos y ~400 apoderados**, no los 191 actuales. Eso cambia el diseño (repartir 400 códigos impresos deja de ser trivial).
