@@ -1,5 +1,33 @@
 # Historial de Chat - Sistema Educativo
 
+## Sesión 2026-12-09
+
+### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
+
+Pregunta del usuario: *"¿quién crea ese PIN de los padres?"*, y luego el dato de escala: **40 docentes → ~500 alumnos y ~400 apoderados**, no los 191 actuales. Eso cambia el diseño (repartir 400 códigos impresos deja de ser trivial).
+
+**Hallazgo grave (revisado en el código, no supuesto)**: `migrations/002_rls.sql` define `parent_login(p_dni text)` y `parent_portal(p_dni text)` como `SECURITY DEFINER` y con `GRANT EXECUTE ... TO anon, authenticated` (líneas 389-392). La segunda acepta **solo el DNI** y devuelve notas, asistencia, conducta y evaluaciones de esa familia. Como la anon key es pública en el bundle, **cualquiera puede abrir la consola del navegador y llamar `supabase.rpc('parent_portal', { p_dni: '…' })`** con el DNI que quiera. Conclusión: **un PIN puesto en la pantalla de `ParentLogin.jsx` sería decorativo** mientras la función siga aceptando un DNI suelto. Cualquier diseño de PIN obliga a:
+1. que `parent_portal` reciba un **token de sesión**, no el DNI;
+2. que el token lo emita `parent_login(dni, pin)` solo si el PIN coincide;
+3. que el PIN se guarde **hasheado** (pgcrypto) y con **bloqueo por intentos** (server-side, porque la anon key es pública);
+4. que exista una tabla de sesiones de padre (token aleatorio + expiración + poda).
+
+**Números reales medidos** (consulta a `students` en producción):
+| Dato | Hoy (191 alumnos) | Proyección (500 alumnos) |
+|---|---|---|
+| Apoderados con DNI de 8 dígitos | **147** | ~380 |
+| Apoderados con más de un hijo | 14 | ~35 |
+| Alumnos con DNI de apoderado inválido/vacío | **44 (23 %)** | ~115 |
+
+Los 44 alumnos sin DNI válido **no pueden entrar al portal hoy**, con o sin PIN: es limpieza de datos que deben hacer los tutores (el PIN no lo arregla). A 500 alumnos esa deuda crece a ~115 familias.
+
+**Por qué la opción "código impreso por familia" no escala igual**: 400 códigos = ~20 hojas por sección, se imprimen una vez; el problema no es imprimir, es que el papel se pierde y hay que **reemitir** uno por uno, y que una parte de los padres no asiste a la reunión (quedan sin acceso por semanas).
+
+**Diseño propuesto (a confirmar con el usuario)**: la compuerta de la primera entrada es la **fecha de nacimiento del hijo** (dato que solo la familia maneja con precisión, cero papelería, escala a 5.000 familias) + **PIN de 4 dígitos por apoderado** (no por alumno: los 14 con varios hijos ven a todos con un solo PIN). Bloqueo tras N intentos fallidos por DNI, y pantalla de admin que muestre **quién ya entró y quién nunca entró** para que el tutor persiga solo a los que faltan. El colegio **nunca ve el PIN**, solo puede reiniciarlo.
+
+Pendiente de decisión: compuerta = fecha de nacimiento (recomendada) vs código impreso por sección vs últimos 4 del teléfono del apoderado.
+
+
 ## Sesión 2026-12-08 (tarde)
 
 ### Modales anclados a la ventana en el resto de páginas (para 30 docentes)
