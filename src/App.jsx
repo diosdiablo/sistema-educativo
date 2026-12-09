@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Users, CalendarCheck, GraduationCap, BookOpen, Layers, LogOut, UserCog, ClipboardCheck, FileText, Clock, Settings as SettingsIcon, ClipboardList, Menu, X, FolderOpen, Calendar as CalendarIcon, Bell, BellRing, MessageCircle, ThumbsUp, Moon, Sun, RefreshCw, CloudOff } from 'lucide-react';
+import { LayoutDashboard, Users, CalendarCheck, GraduationCap, BookOpen, Layers, LogOut, UserCog, ClipboardCheck, FileText, Clock, Settings as SettingsIcon, ClipboardList, Menu, X, FolderOpen, Calendar as CalendarIcon, Bell, BellRing, MessageCircle, ThumbsUp, Moon, Sun, RefreshCw, CloudOff, CalendarRange } from 'lucide-react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import './App.css';
 import Logo from './assets/logo.png';
@@ -27,6 +27,7 @@ const ChatConversationPage = lazy(() => import('./pages/Chat').then(m => ({ defa
 const ParentLogin = lazy(() => import('./pages/ParentLogin'));
 const ParentDashboard = lazy(() => import('./pages/ParentDashboard'));
 const Behavior = lazy(() => import('./pages/Behavior'));
+const Ciclos = lazy(() => import('./pages/Ciclos'));
 
 function AdminOnlyRoute({ children }) {
   const { isAdmin, isGuest } = useStore();
@@ -39,7 +40,7 @@ function TeacherOnlyRoute({ children }) {
 }
 
 function Sidebar({ isOpen, onClose, darkMode, setDarkMode, bellBtnRef, toggleNotifs, unreadCount, showNotifs }) {
-  const { logout, currentUser, isAdmin, isGuest } = useStore();
+  const { logout, currentUser, isAdmin, isGuest, schoolBranding } = useStore();
 
   const handleNavClick = () => {
     if (window.innerWidth <= 768) onClose();
@@ -66,6 +67,7 @@ function Sidebar({ isOpen, onClose, darkMode, setDarkMode, bellBtnRef, toggleNot
     { name: 'Áreas Curriculares', path: '/subjects', icon: <BookOpen size={20} /> },
     { name: 'Usuarios', path: '/users', icon: <UserCog size={20} /> },
     { name: 'Configuración', path: '/settings', icon: <SettingsIcon size={20} /> },
+    { name: 'Ciclos', path: '/ciclos', icon: <CalendarRange size={20} /> },
   ];
 
   const menuItems = (isAdmin && !isGuest) ? [...allMenuItems, ...adminItems]
@@ -78,10 +80,10 @@ function Sidebar({ isOpen, onClose, darkMode, setDarkMode, bellBtnRef, toggleNot
       <div className={`sidebar-overlay ${isOpen ? 'active' : ''}`} onClick={onClose} />
       <div className={`sidebar ${isOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
-          <img src={Logo} alt="Logo" style={{ width: '32px', height: '32px', objectFit: 'contain' }} />
+          <img src={schoolBranding?.logoUrl || Logo} alt="Logo" style={{ width: '32px', height: '32px', objectFit: 'contain' }} />
           <div>
-            <h1 className="sidebar-title">Portal Agro</h1>
-            <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', letterSpacing: '0.1em' }}>I.E.P. 110</span>
+            <h1 className="sidebar-title">{schoolBranding?.nombre || 'Portal Agro'}</h1>
+            <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', letterSpacing: '0.1em' }}>{schoolBranding?.codigoCorto || 'I.E.P. 110'}</span>
           </div>
           <button
             onClick={() => setDarkMode(prev => !prev)}
@@ -176,7 +178,7 @@ function Sidebar({ isOpen, onClose, darkMode, setDarkMode, bellBtnRef, toggleNot
 }
 
 function AppContent() {
-  const { currentUser, isLoading, notifications, markNotificationRead, deleteNotification, pendingCount, retryPendingWrites } = useStore();
+  const { currentUser, isLoading, notifications, markNotificationRead, deleteNotification, pendingCount, retryPendingWrites, schoolBranding } = useStore();
   const [retrying, setRetrying] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showNotifs, setShowNotifs] = useState(false);
@@ -282,7 +284,7 @@ function AppContent() {
         <button onClick={() => setSidebarOpen(true)}>
           <Menu size={24} />
         </button>
-        <span className="mobile-title">Portal Agro 110</span>
+        <span className="mobile-title">{schoolBranding?.nombre || 'Portal Agro'} {schoolBranding?.codigo || '110'}</span>
       </div>
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} darkMode={darkMode} setDarkMode={setDarkMode} bellBtnRef={bellBtnRef} toggleNotifs={toggleNotifs} unreadCount={unreadCount} showNotifs={showNotifs} />
       {showNotifs && notifPos && (
@@ -364,6 +366,7 @@ function AppContent() {
             <Route path="/parent/dashboard" element={<ParentDashboard />} />
             <Route path="/parent" element={<ParentLogin />} />
             <Route path="/settings" element={<AdminOnlyRoute><Settings /></AdminOnlyRoute>} />
+            <Route path="/ciclos" element={<AdminOnlyRoute><Ciclos /></AdminOnlyRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

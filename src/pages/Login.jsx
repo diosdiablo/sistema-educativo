@@ -5,7 +5,7 @@ import { Lock, Mail, ArrowRight, Eye, EyeOff, Users } from 'lucide-react';
 import Logo from '../assets/logo.png';
 
 export default function Login() {
-  const { login } = useStore();
+  const { login, schoolBranding } = useStore();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -46,14 +46,14 @@ export default function Login() {
         position: 'relative'
       }}>
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <img src={Logo} alt="Logo" style={{ width: '56px', height: '56px', objectFit: 'contain', marginBottom: '1rem' }} />
+          <img src={schoolBranding?.logoUrl || Logo} alt="Logo" style={{ width: '56px', height: '56px', objectFit: 'contain', marginBottom: '1rem' }} />
           <h1 style={{
             fontSize: '1.65rem', fontWeight: 400,
             color: 'var(--text-primary)',
             marginBottom: '0.25rem',
             letterSpacing: '-0.02em'
           }}>
-            Portal Agro 110
+            {schoolBranding?.nombre || 'Portal Agro'} {schoolBranding?.codigo || '110'}
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
             Inicia sesión para continuar

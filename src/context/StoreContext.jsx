@@ -312,6 +312,56 @@ export const StoreProvider = ({ children }) => {
 const [grades, setGrades] = useState(() => loadData('edu_grades', []));
   const [sessionReady, setSessionReady] = useState(false);
 
+  // ---- Ciclos (año escolar / colegio) ----
+  const [ciclos, setCiclos] = useState([]);
+  const [viewCicloIdState, setViewCicloIdState] = useState(() => {
+    try { return localStorage.getItem('edu_ciclo_vista') || null; } catch { return null; }
+  });
+  const activeCiclo = useMemo(() => ciclos.find(c => c.estado === 'activo') || null, [ciclos]);
+  const activeCicloId = activeCiclo?.id || null;
+  const viewCiclo = useMemo(
+    () => ciclos.find(c => c.id === (viewCicloIdState || activeCicloId)) || activeCiclo,
+    [ciclos, viewCicloIdState, activeCicloId]
+  );
+  const soloLectura = Boolean(viewCicloIdState && activeCicloId && viewCicloIdState !== activeCicloId);
+  const cicloActivoRef = useRef(null);
+  const soloLecturaRef = useRef(false);
+  useEffect(() => { cicloActivoRef.current = activeCicloId; }, [activeCicloId]);
+  useEffect(() => { soloLecturaRef.current = soloLectura; }, [soloLectura]);
+
+  // Cambiar de ciclo recarga la app: si no, quedarían en memoria los datos
+  // del ciclo anterior.
+  const setViewCicloId = useCallback((id) => {
+    setViewCicloIdState(id || null);
+    try {
+      if (id) localStorage.setItem('edu_ciclo_vista', id);
+      else localStorage.removeItem('edu_ciclo_vista');
+    } catch { /* sin storage */ }
+    window.location.reload();
+  }, []);
+
+  const schoolBranding = useMemo(() => {
+    const codigo = viewCiclo?.codigo || '110';
+    return {
+      nombre: viewCiclo?.colegio_corto || 'Portal Agro',
+      colegio: viewCiclo?.colegio || 'I.E.P. AGROPECUARIO 110 - YURIMAGUAS',
+      codigo,
+      codigoCorto: `I.E.P. ${codigo}`,
+      logoUrl: viewCiclo?.logo_url || null,
+      cicloNombre: viewCiclo?.nombre || ''
+    };
+  }, [viewCiclo]);
+
+  // Se lee también sin sesión para que el login muestre el colegio correcto.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { data, error } = await supabase.from('ciclos').select('*').order('anio', { ascending: false });
+      if (alive && !error && Array.isArray(data)) setCiclos(data);
+    })();
+    return () => { alive = false; };
+  }, []);
+
   useEffect(() => {
     let alive = true;
 
@@ -511,7 +561,35 @@ useEffect(() => {
     };
 
     try {
-      let studentsQuery = supabase.from('students').select('*');
+      // Ciclo de trabajo: el activo, o el que el admin eligió mirar.
+      let cicloFiltro = null;
+      try {
+        const { data: ciclosData } = await supabase.from('ciclos').select('*').order('anio', { ascending: false });
+        if (Array.isArray(ciclosData) && ciclosData.length) {
+          setCiclos(ciclosData);
+          const activo = ciclosData.find(c => c.estado === 'activo');
+          cicloFiltro = viewCicloIdState || activo?.id || null;
+        }
+      } catch { /* tabla ciclos todavía no creada */ }
+      const enCiclo = (q) => (cicloFiltro ? q.eq('ciclo_id', cicloFiltro) : q);
+
+      // Si el ciclo que se va a cargar no es el que quedo cacheado en este
+      // equipo, se borra el cache: si no, al abrir un ciclo nuevo y vacio la
+      // app seguiria mostrando alumnos y notas del ciclo anterior.
+      let cicloCambio = false;
+      if (cicloFiltro) {
+        let cacheCiclo = null;
+        try { cacheCiclo = localStorage.getItem('edu_ciclo_cache'); } catch { /* sin storage */ }
+        if (cacheCiclo !== cicloFiltro) {
+          cicloCambio = true;
+          for (const k of CICLO_TABLES) {
+            try { localStorage.removeItem('edu_' + k); } catch { /* sin storage */ }
+          }
+          try { localStorage.setItem('edu_ciclo_cache', cicloFiltro); } catch { /* sin storage */ }
+        }
+      }
+
+      let studentsQuery = enCiclo(supabase.from('students').select('*'));
       if (isDelta) studentsQuery = studentsQuery.gte('updated_at', lastSync);
       if (roleFilterClassMatch) studentsQuery = studentsQuery.in('class_id', roleFilterClassMatch);
       const { data: studentsData } = await studentsQuery;
@@ -533,10 +611,10 @@ useEffect(() => {
         { data: eventsData },
         { data: behaviorData }
       ] = await Promise.all([
-        mkQ('classes'),
+        enCiclo(mkQ('classes')),
         mkQ('subjects'),
         (() => {
-          let query = mkQ('grades');
+          let query = enCiclo(mkQ('grades'));
           if (studentIdSet) query = query.in('student_id', [...studentIdSet]);
           return query;
         })(),
@@ -547,7 +625,7 @@ useEffect(() => {
                 if (error || !data) {
                   attendanceRpcAvailableRef.current = false;
                   console.warn('RPC get_attendance_for_students no disponible, usando query completa:', error?.message || 'sin datos');
-                  let query = supabase.from('attendance').select('*');
+                  let query = enCiclo(supabase.from('attendance').select('*'));
                   if (isDelta) query = query.gte('updated_at', lastSync);
                   return query;
                 }
@@ -555,21 +633,21 @@ useEffect(() => {
                 return { data };
               });
           }
-          let query = supabase.from('attendance').select('*');
+          let query = enCiclo(supabase.from('attendance').select('*'));
           if (isDelta) query = query.gte('updated_at', lastSync);
           return query;
         })(),
-        mkQ('instruments'),
+        enCiclo(mkQ('instruments')),
         fetchAllRows('instrument_evaluations', {
           filter: (q) => {
             if (isDelta) q = q.gte('updated_at', lastSync);
             if (roleFilterClassMatch) q = q.in('class_id', roleFilterClassMatch);
-            return q;
+            return enCiclo(q);
           }
         }),
-        mkQ('schedule'),
+        enCiclo(mkQ('schedule')),
         (() => {
-          let query = mkQ('diagnostic_evaluations');
+          let query = enCiclo(mkQ('diagnostic_evaluations'));
           if (roleFilterClassMatch) query = query.in('class_id', roleFilterClassMatch);
           return query;
         })(),
@@ -584,11 +662,11 @@ useEffect(() => {
             .select('id,title,description,sections,subject_id,period,grade_level,file_name,storage_path,uploaded_by,uploaded_at,updated_at');
           if (isDelta) query = query.gte('updated_at', lastSync);
           if (subjectFilter) query = query.in('subject_id', subjectFilter);
-          return query;
+          return enCiclo(query);
         })(),
-        mkQ('events'),
+        enCiclo(mkQ('events')),
         (() => {
-          let query = supabase.from('behavior').select('*');
+          let query = enCiclo(supabase.from('behavior').select('*'));
           if (isDelta) query = query.gte('updated_at', lastSync);
           if (roleFilter && studentIdSet) query = query.in('student_id', [...studentIdSet]);
           return query;
@@ -600,11 +678,30 @@ useEffect(() => {
           let query = supabase.from('planning_documents')
             .select('id,title,description,sections,subject_id,period,grade_level,file_name,storage_path,uploaded_by,uploaded_at,updated_at');
           if (subjectFilter) query = query.in('subject_id', subjectFilter);
-          return query;
+          return enCiclo(query);
         })(),
-        supabase.from('period_dates').select('*'),
+        enCiclo(supabase.from('period_dates').select('*')),
         supabase.from('login_history').select('*').order('login_at', { ascending: false }).limit(200)
       ]);
+
+      if (cicloCambio) {
+        // Se vacia el estado antes de volcar lo que vino del servidor: si el
+        // ciclo nuevo no tiene datos, la pantalla queda en blanco (no hereda
+        // los del ciclo anterior).
+        setStudents([]);
+        setClasses([]);
+        setGrades([]);
+        setAttendance([]);
+        setInstruments([]);
+        setInstrumentEvaluations([]);
+        setSchedule([]);
+        setDiagnosticEvaluations([]);
+        setPeriodDates(DEFAULT_PERIOD_DATES);
+        setPlanningDocuments([]);
+        setLearningSessions([]);
+        setEvents([]);
+        setBehavior([]);
+      }
 
       setMerged('students', setStudents, studentsData, normStudent);
       setMerged('classes', setClasses, sortClassesByName(classesData));
@@ -735,7 +832,9 @@ useEffect(() => {
       if (periodDatesData?.length > 0) {
         const periodDatesMap = {};
         periodDatesData.forEach(p => {
-          periodDatesMap[p.id] = { start: p.start_date, end: p.end_date };
+          // El id real es "ciclo:periodo"; la app trabaja con "1".."4".
+          const key = String(p.id).includes(':') ? String(p.id).split(':').slice(1).join(':') : String(p.id);
+          periodDatesMap[key] = { start: p.start_date, end: p.end_date };
         });
         setPeriodDates(periodDatesMap);
       }
@@ -1190,9 +1289,25 @@ useEffect(() => {
     return result;
   }, [toSnakeCase, TABLE_COLUMNS]);
 
+  const CICLO_TABLES = useMemo(() => new Set([
+    'students', 'classes', 'attendance', 'grades', 'instruments',
+    'instrument_evaluations', 'schedule', 'diagnostic_evaluations',
+    'period_dates', 'planning_documents', 'learning_sessions', 'behavior',
+    'events', 'chat_messages'
+  ]), []);
+
   const syncToSupabase = useCallback(async (table, data, skipBroadcast = false) => {
     if (!isOnline) return;
-    const prepared = data.map(item => prepareForSupabase(item, table));
+    if (soloLecturaRef.current && CICLO_TABLES.has(table)) {
+      throw new Error('Estás viendo un ciclo cerrado: es solo lectura.');
+    }
+    const prepared = data.map(item => {
+      const row = prepareForSupabase(item, table);
+      if (CICLO_TABLES.has(table) && cicloActivoRef.current) {
+        row.ciclo_id = cicloActivoRef.current;
+      }
+      return row;
+    });
     if (prepared.length > 0) {
       console.log(`Syncing ${table}:`, prepared.length, 'rows, sample keys:', Object.keys(prepared[0]));
     }
@@ -1207,7 +1322,7 @@ useEffect(() => {
         sendBroadcast(table, 'INSERT', item);
       }
     }
-  }, [isOnline, prepareForSupabase]);
+  }, [isOnline, prepareForSupabase, CICLO_TABLES]);
 
   const persistAttendanceRow = useCallback(async (row) => {
     if (!isOnline || !row) return true;
@@ -1258,6 +1373,12 @@ useEffect(() => {
   const safeSync = useCallback((table, data, options = {}) => {
     const rows = (data || []).filter(Boolean);
     if (rows.length === 0) return Promise.resolve(true);
+    // Viendo un ciclo cerrado: no se guarda ni se encola nada (si se encolara,
+    // mas tarde entraria al ciclo activo y mezclaria los años).
+    if (soloLecturaRef.current && CICLO_TABLES.has(table)) {
+      if (addToast) addToast('Estás viendo un ciclo cerrado: no se puede modificar.', 'error');
+      return Promise.resolve(false);
+    }
     // Acepta tanto `true` (skipBroadcast) como un objeto de opciones.
     const skipBroadcast = typeof options === 'boolean' ? options : !!options.skipBroadcast;
     return syncToSupabase(table, rows, skipBroadcast)
@@ -2166,7 +2287,9 @@ useEffect(() => {
   const updatePeriodDates = (periodId, dates) => {
     setPeriodDates(prev => {
       const updated = { ...prev, [periodId]: dates };
-      safeSync('period_dates', [{ id: periodId, start_date: dates.start, end_date: dates.end }]);
+      // El id lleva el ciclo adelante para no pisar los bimestres de otro ciclo.
+      const rowId = cicloActivoRef.current ? `${cicloActivoRef.current}:${periodId}` : periodId;
+      safeSync('period_dates', [{ id: rowId, start_date: dates.start, end_date: dates.end }]);
       return updated;
     });
   };
@@ -2378,7 +2501,14 @@ useEffect(() => {
       { name: 'instrument_evaluations', data: instrumentEvaluations },
       { name: 'schedule', data: schedule },
       { name: 'diagnostic_evaluations', data: diagnosticEvaluations },
-      { name: 'period_dates', data: Object.entries(periodDates).map(([id, dates]) => ({ id, start_date: dates.start, end_date: dates.end })) },
+      {
+        name: 'period_dates',
+        data: Object.entries(periodDates).map(([id, dates]) => ({
+          id: cicloActivoRef.current ? `${cicloActivoRef.current}:${id}` : id,
+          start_date: dates.start,
+          end_date: dates.end
+        }))
+      },
       { name: 'planning_documents', data: planningDocuments },
       { name: 'login_history', data: loginHistory },
       { name: 'events', data: events },
@@ -2628,6 +2758,42 @@ useEffect(() => {
     currentUserIdRef.current = currentUser?.id || null;
   }, [currentUser]);
 
+  const cerrarCiclo = useCallback(async ({ nombre, anio, colegio, colegioCorto, codigo, logoUrl }) => {
+    if (!(currentUser?.role === 'admin' || currentUser?.username === 'admin')) {
+      throw new Error('Solo el administrador puede cerrar el ciclo.');
+    }
+    const activo = ciclos.find(c => c.estado === 'activo');
+    if (!activo) throw new Error('No hay un ciclo activo.');
+    if (!anio) throw new Error('Falta el año del ciclo nuevo.');
+    const nuevoId = `ciclo-${anio}`;
+    if (ciclos.some(c => c.id === nuevoId)) throw new Error(`El ciclo ${anio} ya existe.`);
+
+    const { error: errCerrar } = await supabase
+      .from('ciclos')
+      .update({ estado: 'cerrado', updated_at: new Date().toISOString() })
+      .eq('id', activo.id);
+    if (errCerrar) throw errCerrar;
+
+    const { error: errNuevo } = await supabase.from('ciclos').insert({
+      id: nuevoId,
+      nombre: nombre || `Ciclo ${anio}`,
+      anio,
+      colegio: colegio || activo.colegio,
+      colegio_corto: colegioCorto || activo.colegio_corto,
+      codigo: codigo || activo.codigo,
+      logo_url: logoUrl || null,
+      estado: 'activo'
+    });
+    if (errNuevo) {
+      // Deshacer para no dejar la app sin ciclo activo.
+      await supabase.from('ciclos').update({ estado: 'activo' }).eq('id', activo.id);
+      throw errNuevo;
+    }
+
+    try { localStorage.removeItem('edu_ciclo_vista'); } catch { /* sin storage */ }
+    window.location.reload();
+  }, [ciclos, currentUser]);
+
   const baseValue = {
     isOnline, isLoading, syncStatus, pendingCount, retryPendingWrites,
     users, currentUser, login, logout, loginHistory,
@@ -2653,8 +2819,12 @@ useEffect(() => {
     autoBackup, syncToSupabaseManual, fetchFromSupabase, getPlanningFileData,
     isGuest,
     isAdmin: currentUser?.role === 'admin' || currentUser?.username === 'admin',
-    isAssistant: currentUser?.role === 'assistant'
+    isAssistant: currentUser?.role === 'assistant',
+    // Ciclos
+    ciclos, activeCiclo, activeCicloId, viewCiclo, viewCicloId: viewCicloIdState,
+    setViewCicloId, cerrarCiclo, soloLectura, schoolBranding
   };
+
 
   const value = isGuest ? (() => {
     const noop = async () => { return undefined; };

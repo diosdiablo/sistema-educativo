@@ -39,7 +39,8 @@ export default function DiagnosticEvaluation() {
   const { 
     students, subjects, classes, currentUser, isAdmin,
     saveDiagnosticEvaluation, getDiagnosticEvaluation, 
-    instruments, addInstrument, updateInstrument, deleteInstrument
+    instruments, addInstrument, updateInstrument, deleteInstrument,
+    schoolBranding
   } = useStore();
   
   const [selectedClass, setSelectedClass] = useState('');
@@ -328,7 +329,7 @@ td, th { border: 1px solid #000; padding: 4px 6px; }
 </style>
 </head>
 <body>
-<h2 style="text-align: center; margin: 5px 0; font-size: 14px;">I.E.P. AGROPECUARIO 110 - YURIMAGUAS</h2>
+<h2 style="text-align: center; margin: 5px 0; font-size: 14px;">${schoolBranding?.colegio || 'I.E.P. AGROPECUARIO 110 - YURIMAGUAS'}</h2>
 <p style="text-align: center; margin: 5px 0; font-weight: bold;">MAPA DE CALOR SOBRE RESULTADOS DE LA EVALUACIÓN DIAGNÓSTICA</p>
 
 <table>

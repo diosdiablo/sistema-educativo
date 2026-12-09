@@ -7,7 +7,7 @@ import { loadTemplate, buildAttendanceData, exportDetailedGradesToExcel, getAver
 import { LEVELS, markFor, markIsOwn } from '../utils/attendanceLevels';
 
 const Reports = () => {
-  const { students, classes, subjects, attendance, grades, users, currentUser, periodDates, instrumentEvaluations, instruments, isAdmin } = useStore();
+  const { students, classes, subjects, attendance, grades, users, currentUser, periodDates, instrumentEvaluations, instruments, isAdmin, schoolBranding } = useStore();
 
   const assistantIds = useMemo(
     () => new Set(users.filter(u => u.role === 'assistant').map(u => u.id)),
@@ -176,7 +176,7 @@ const Reports = () => {
       classStudents, instrumentEvaluations, subjects,
       selectedSubjectFinal, selectedPeriodFinal,
       selectedClassFinal, periodLabel,
-      { iep: 'AGROPECUARIO 110 - YURIMAGUAS', docente: currentUser?.name || '', seccion, grado }
+      { iep: schoolBranding?.colegio || 'I.E.P. AGROPECUARIO 110 - YURIMAGUAS', docente: currentUser?.name || '', seccion, grado }
     );
     if (!buf) {
       alert('No se pudo generar el reporte');
@@ -220,7 +220,7 @@ const Reports = () => {
       classStudents, instrumentEvaluations, subjects,
       selectedSubjectAux, selectedPeriodAux,
       selectedClassAux, periodLabel,
-      { iep: 'AGROPECUARIO 110 - YURIMAGUAS', docente: currentUser?.name || '', seccion, grado },
+      { iep: schoolBranding?.colegio || 'I.E.P. AGROPECUARIO 110 - YURIMAGUAS', docente: currentUser?.name || '', seccion, grado },
       grades
     );
     if (!buf) {
