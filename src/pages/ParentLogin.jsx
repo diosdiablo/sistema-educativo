@@ -1,17 +1,36 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useStore } from '../context/StoreContext';
 import { normalizeDni } from '../utils/dni';
 import { requestParentLogin } from '../lib/parentPortal';
-import { Users, ArrowRight, AlertCircle } from 'lucide-react';
+import { Users, ArrowRight, AlertCircle, CalendarDays } from 'lucide-react';
 import Logo from '../assets/logo.png';
 
 export default function ParentLogin() {
   const navigate = useNavigate();
-  const { students, recordParentLogin } = useStore();
   const [dni, setDni] = useState('');
+  const [birthDate, setBirthDate] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Escribe la fecha como dd/mm/aaaa mientras el apoderado tipea numeros.
+  const maskDate = (value) => {
+    const d = value.replace(/\D/g, '').slice(0, 8);
+    if (d.length <= 2) return d;
+    if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`;
+    return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
+  };
+
+  // dd/mm/aaaa -> YYYY-MM-DD, rechazando fechas que no existen (31/02...).
+  const toIsoDate = (masked) => {
+    const m = masked.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (!m) return null;
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    const year = Number(m[3]);
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+    return `${m[3]}-${m[2]}-${m[1]}`;
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -19,36 +38,32 @@ export default function ParentLogin() {
     const cleanDni = normalizeDni(dni);
     if (!cleanDni) { setError('Ingresa tu DNI'); return; }
 
+    const isoBirth = toIsoDate(birthDate);
+    if (!isoBirth) { setError('Ingresa la fecha de nacimiento de tu hijo (dd/mm/aaaa)'); return; }
+
     setLoading(true);
-    let hijos = [];
-    let usedServer = false;
 
     try {
-      // El servidor valida el DNI y registra el acceso.
-      const result = await requestParentLogin(cleanDni);
-      usedServer = true;
+      // El servidor comprueba el DNI y la fecha, registra el acceso y
+      // devuelve los hijos. No hay PIN: nadie tiene que crearlo.
+      const result = await requestParentLogin(cleanDni, isoBirth);
+
       if (!result?.ok) {
-        setError('No se encontraron hijos con ese DNI');
+        setError(result?.error === 'bloqueado'
+          ? 'Demasiados intentos fallidos. Espera 15 minutos y volvé a probar.'
+          : 'El DNI o la fecha de nacimiento no coinciden. Revisá los datos.');
         setLoading(false);
         return;
       }
-      hijos = result.children || [];
-    } catch {
-      // Antes de que exista la funcion en la base (o si falla), se valida
-      // con la lista que la app ya tiene cargada.
-      hijos = students.filter(s => normalizeDni(s.guardianDni) === cleanDni || normalizeDni(s.guardian_dni) === cleanDni);
-    }
 
-    if (hijos.length === 0) {
-      setError('No se encontraron hijos con ese DNI');
+      sessionStorage.setItem('edu_parent_dni', cleanDni);
+      sessionStorage.setItem('edu_parent_birth', isoBirth);
       setLoading(false);
-      return;
+      navigate('/parent/dashboard');
+    } catch {
+      setError('No se pudo consultar el portal. Revisá tu conexión e intentá de nuevo.');
+      setLoading(false);
     }
-
-    sessionStorage.setItem('edu_parent_dni', cleanDni);
-    if (!usedServer) recordParentLogin(cleanDni);
-    setLoading(false);
-    navigate('/parent/dashboard');
   };
 
   return (
@@ -80,7 +95,7 @@ export default function ParentLogin() {
             Portal para Padres
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.5rem' }}>
-            Ingresa tu DNI para consultar notas y asistencia de tus hijos
+            Ingresa tu DNI y la fecha de nacimiento de tu hijo o hija
           </p>
         </div>
 
@@ -113,6 +128,28 @@ export default function ParentLogin() {
               }}
             />
             <Users style={{
+              position: 'absolute', left: '0.875rem', top: '50%',
+              transform: 'translateY(-50%)', color: 'var(--text-secondary)'
+            }} size={18} />
+          </div>
+
+          <div style={{ position: 'relative' }}>
+            <input
+              type="text" inputMode="numeric"
+              placeholder="Nacimiento del hijo (dd/mm/aaaa)"
+              value={birthDate} maxLength={10}
+              onChange={e => setBirthDate(maskDate(e.target.value))}
+              onFocus={e => { e.currentTarget.style.borderColor = 'var(--accent-primary)'; e.currentTarget.style.boxShadow = 'none'; }}
+              onBlur={e => { e.currentTarget.style.borderColor = 'var(--border-color)'; e.currentTarget.style.boxShadow = 'none'; }}
+              style={{
+                width: '100%', padding: '0.875rem 1rem 0.875rem 2.75rem',
+                borderRadius: '12px', border: '1px solid var(--border-color)',
+                fontSize: '0.95rem', outline: 'none',
+                background: 'var(--surface-muted)',
+                color: 'var(--text-primary)', boxSizing: 'border-box'
+              }}
+            />
+            <CalendarDays style={{
               position: 'absolute', left: '0.875rem', top: '50%',
               transform: 'translateY(-50%)', color: 'var(--text-secondary)'
             }} size={18} />

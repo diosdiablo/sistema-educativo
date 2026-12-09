@@ -93,22 +93,32 @@ const normalizePortal = (raw = {}) => {
   };
 };
 
-// Valida el DNI y registra el acceso (lo hace el servidor).
-export const requestParentLogin = async (dni) => {
+// Valida el DNI y la fecha de nacimiento del hijo, y registra el acceso
+// (lo hace el servidor). La fecha va en formato 'YYYY-MM-DD'.
+export const requestParentLogin = async (dni, birthDate) => {
   const clean = normalizeDni(dni);
   if (!clean) return { ok: false, error: 'DNI vacío' };
+  if (!birthDate) return { ok: false, error: 'datos' };
 
-  const { data, error } = await supabase.rpc('parent_login', { p_dni: clean });
+  const { data, error } = await supabase.rpc('parent_login', {
+    p_dni: clean,
+    p_birth_date: birthDate
+  });
   if (error) throw error;
   return data || { ok: false, error: 'sin respuesta' };
 };
 
-// Trae únicamente los datos de los hijos de ese DNI.
-export const loadParentPortal = async (dni) => {
+// Trae únicamente los datos de los hijos de ese DNI. El servidor vuelve a
+// comprobar la fecha: no alcanza con conocer el DNI.
+export const loadParentPortal = async (dni, birthDate) => {
   const clean = normalizeDni(dni);
   if (!clean) throw new Error('DNI vacío');
+  if (!birthDate) throw new Error('Falta la fecha de nacimiento');
 
-  const { data, error } = await supabase.rpc('parent_portal', { p_dni: clean });
+  const { data, error } = await supabase.rpc('parent_portal', {
+    p_dni: clean,
+    p_birth_date: birthDate
+  });
   if (error) throw error;
   return normalizePortal(data || {});
 };

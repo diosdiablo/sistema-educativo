@@ -24,22 +24,32 @@ export default function ParentDashboard() {
   const navigate = useNavigate();
   const store = useStore();
   const parentDni = sessionStorage.getItem('edu_parent_dni');
+  const parentBirth = sessionStorage.getItem('edu_parent_birth');
   const [portalData, setPortalData] = useState(null);
-  const [portalLoading, setPortalLoading] = useState(true);
+  const [portalLoading, setPortalLoading] = useState(() => Boolean(parentDni && parentBirth));
+  const [portalError, setPortalError] = useState('');
   const [selectedStudentIdx, setSelectedStudentIdx] = useState(0);
   const [view, setView] = useState('grades');
 
-  // El portal de padres pide solo los datos de sus hijos al servidor.
-  // Si esa función todavía no existe en la base, se usa lo que ya está
-  // cargado en el store (camino anterior).
+  // El portal de padres pide solo los datos de sus hijos al servidor, y el
+  // servidor vuelve a comprobar el DNI junto con la fecha de nacimiento.
   useEffect(() => {
     let alive = true;
-    if (!parentDni) { setPortalLoading(false); return; }
-    loadParentPortal(parentDni)
-      .then((data) => { if (alive) { setPortalData(data); setPortalLoading(false); } })
-      .catch(() => { if (alive) setPortalLoading(false); });
+    if (!parentDni || !parentBirth) return;
+    loadParentPortal(parentDni, parentBirth)
+      .then((data) => {
+        if (!alive) return;
+        setPortalData(data);
+        if (!data.students.length) setPortalError('No pudimos validar tus datos. Volvé a ingresar.');
+        setPortalLoading(false);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setPortalError('No se pudo consultar el portal. Revisá tu conexión e intentá de nuevo.');
+        setPortalLoading(false);
+      });
     return () => { alive = false; };
-  }, [parentDni]);
+  }, [parentDni, parentBirth]);
 
   const {
     students, grades, attendance, subjects, classes, behavior,
@@ -135,6 +145,7 @@ export default function ParentDashboard() {
 
   const handleLogout = () => {
     sessionStorage.removeItem('edu_parent_dni');
+    sessionStorage.removeItem('edu_parent_birth');
     navigate('/parent');
   };
 
@@ -149,9 +160,11 @@ export default function ParentDashboard() {
   if (!parentDni || children.length === 0) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', padding: '1rem', background: 'var(--surface-muted)' }}>
-        <div style={{ textAlign: 'center' }}>
-          <h2 style={{ color: 'var(--text-secondary)' }}>No se encontraron hijos con este DNI</h2>
-          <button onClick={() => navigate('/parent')} className="btn-primary" style={{
+        <div style={{ textAlign: 'center', maxWidth: '420px' }}>
+          <h2 style={{ color: 'var(--text-secondary)' }}>
+            {portalError || 'No se encontraron hijos con estos datos'}
+          </h2>
+          <button onClick={handleLogout} className="btn-primary" style={{
             marginTop: '1rem', padding: '0.55rem 1.25rem', borderRadius: '20px', fontSize: '0.875rem'
           }}>Volver</button>
         </div>

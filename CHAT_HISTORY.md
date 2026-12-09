@@ -27,6 +27,28 @@ Los 44 alumnos sin DNI válido **no pueden entrar al portal hoy**, con o sin PIN
 
 Pendiente de decisión: compuerta = fecha de nacimiento (recomendada) vs código impreso por sección vs últimos 4 del teléfono del apoderado.
 
+### Implementado: portal de padres con DNI + fecha de nacimiento (sin PIN)
+
+Decisión del usuario: la opción más simple, **sin PIN**. Nadie crea, pierde ni resetea nada.
+
+**Comprobación del problema (antes de tocar nada)**: `scripts/diag-portal-padres.mjs` llamó `rpc('parent_portal')` con la **anon key** (la que tiene cualquier visitante) y un DNI real → HTTP 200 con 1 alumno, 12 evaluaciones y 27 registros de asistencia. No pasó por la pantalla: le preguntó directo a la base. Eso es lo que hacía inútil cualquier PIN en el cliente.
+
+**Migración `migrations/006_parent_portal_security.sql`** (pendiente de ejecutar en Supabase):
+- `parent_norm_date(text)`: normaliza `'15/04/2009'`, `'28/2/2010'`, `'6/8/2009'` y `YYYY-MM-DD` a `YYYY-MM-DD`. Devuelve NULL para años corruptos (hay un `17/11/52009`) y fechas inexistentes.
+- `parent_verify(dni, fecha)`: comprueba que **algún** hijo de ese DNI nació ese día; si sí, devuelve **todos** los hijos del DNI (los 14 apoderados con varios hijos entran con la fecha de cualquiera). Error uniforme `'datos'` para no revelar si el DNI existe.
+- **Límite de intentos** en tabla nueva `parent_login_attempts`: 5 fallos en 15 min → bloqueo de 15 min para ese DNI (`'bloqueado'`). Se controla en la base porque la anon key es pública.
+- `parent_login(dni, fecha)` y `parent_portal(dni, fecha)`: misma forma de respuesta que antes (`students`, `classes`, `subjects`, `grades`, `attendance`, `behavior`, `instrument_evaluations`, `instruments`, `period_dates`).
+- **`DROP FUNCTION parent_login(text)` y `parent_portal(text)`**: sin esto el hueco seguía abierto por la firma vieja.
+- El 2.º parámetro va con `DEFAULT NULL` → la versión anterior del frontend no crashea: recibe `ok:false` y muestra el error.
+
+**Frontend**: `ParentLogin.jsx` pide DNI + fecha con máscara `dd/mm/aaaa` (valida 31/02 con `new Date`), guarda `edu_parent_dni` + `edu_parent_birth` en `sessionStorage`; `ParentDashboard.jsx` manda las dos cosas y limpia ambas al salir; `parentPortal.js` pasa `p_dni` + `p_birth_date`. Se **eliminó el fallback** que validaba con `students` del store si la RPC fallaba (era un bypass del control).
+
+**Cobertura real de la regla nueva** (`scripts/diag-portal-cobertura.mjs`): **156 de 191 alumnos pueden entrar (138 apoderados)**; quedan **26 sin DNI válido** y **9 con DNI pero sin fecha interpretable**. Por sección: 5° A 8, 3° C 8, 5° C 7, 1° A 4, 3° B 3, 5° B 3, 1° B 1, 3° D 1. Es limpieza de fichas que deben hacer los tutores (el PIN no lo arregla).
+
+**Orden de despliegue**: primero la SQL en Supabase (si el frontend va antes, el portal queda sin poder validar), después `git push`. Pendiente de verificar en producción con un alumno temporal (login ok, fecha incorrecta rechazada, 5 intentos → bloqueo, y la llamada vieja de 1 argumento ya no existe).
+
+
+
 
 ## Sesión 2026-12-08 (tarde)
 
