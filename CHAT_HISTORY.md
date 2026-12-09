@@ -44,7 +44,27 @@ Commit `776b162` (pusheado a `main`). Archivos:
 
 **Probado en local** (`npm run dev`, admin temporal `zz_ciclo_temp`, borrado al final; 191 alumnos y 3 usuarios intactos): la app arranca, el login entra, el dashboard carga los 191 alumnos y `/ciclos` muestra el aviso "ejecutá migrations/007" cuando la tabla no existe. El modo degradado es seguro: si `007` no está, la app se comporta igual que antes.
 
-**Orden**: el frontend ya está en `main`; la migración `007` la debe ejecutar el usuario en Supabase → SQL Editor. Después de ejecutarla queda pendiente la prueba real: cerrar 2026 y abrir 2027 con un admin temporal, comprobar que el ciclo nuevo arranca vacío, que el viejo se abre en solo lectura y que no se puede escribir en él.
+**Desplegado y verificado (2026-12-09)**. Primer intento falló por la plataforma: el SQL Editor devolvió `JWT failed verification` y, como el script iba en `BEGIN/COMMIT`, no aplicó nada (comprobado: `ciclos` 404, `students.ciclo_id` 42703, bimestres `1..4`). Se partió en 4 bloques y el usuario los corrió bien.
+
+Estado en la base tras aplicar:
+
+| Comprobación | Resultado |
+|---|---|
+| Ciclo activo | ✅ `ciclo-2026` (colegio `I.E.P. AGROPECUARIO 110 - YURIMAGUAS`, corto `Portal Agro`, código `110`) |
+| `ciclo_id` en las 14 tablas | ✅ 0 filas sin ciclo en todas |
+| Bimestres | ✅ `ciclo-2026:1..4` con sus fechas intactas |
+| Trigger al insertar sin ciclo | ✅ un alumno de prueba quedó sellado como `ciclo-2026` |
+| Un solo ciclo activo | ✅ crear un segundo activo da 409 |
+| Permisos sin sesión | ✅ `anon` solo ve el ciclo activo; con service_role se ven todos |
+| Separación de datos | ✅ un ciclo cerrado de prueba tenía 0 alumnos; `ciclo-2026` conservó los suyos |
+| Portal de padres | ✅ DNI 48468491 + 2009-04-15 devuelve 1 hijo; fecha incorrecta rechazada |
+| Secuencia cerrar/abrir | ✅ `cerrarCiclo` (2026→cerrado, 2099→activo) deja el nuevo vacío; **revertida en el acto** |
+
+Datos intactos: **191 alumnos, 2409 evaluaciones, 91 asistencias, 58 eventos, 3 usuarios** (`admin`, `fcanevaro`, `jmartel`). No quedó ningún ciclo ni usuario de prueba.
+
+**Único punto sin comprobar visualmente**: el clic en "Cerrar ciclo" desde la pantalla en producción, porque el navegador integrado del agente estaba sin conexión (timeout). La parte de base de ese botón es exactamente la secuencia que sí se probó y se revirtió. Queda para el usuario abrir **Ciclos** y confirmar que ve la tarjeta "Ciclo 2026 · Activo" y el formulario.
+
+**Para cuando termine el año (después del 18/12)**: entrar a Ciclos, completar año 2027 y colegio nuevo, marcar la casilla y presionar "Cerrar 2026 y abrir 2027". El ciclo nuevo arranca vacío; 2026 queda consultable en solo lectura.
 
 **Nota para cuando se integre el rework**: `BoletaNotas.jsx` (líneas 195 y 455) todavía tiene "I.E.P. 110 - PORTAL AGRO" escrito a mano; como ese archivo está en el rework sin commitear, no se tocó. Ahí se aplica `schoolBranding` después.
 
