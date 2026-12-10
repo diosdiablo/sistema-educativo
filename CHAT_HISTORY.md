@@ -120,6 +120,17 @@ Condiciones antes/durante el rollout (ninguna bloquea el núcleo):
 7. **Dependencias**: `npm audit --omit=dev` → 6 vulnerabilidades (1 moderate, 5 high: `xlsx` sin fix, `ws`, `react-router`). Mantenimiento programado con pruebas; no es explotable directo en este contexto (plantillas de origen confiable).
 8. **Lint**: 138 problemas en el árbol actual (0 `rules-of-hooks`; mayoría variables sin usar). Cosmético, no bloquea.
 
+### SIAGIE (MINEDU): sin API pública; el puente viable hoy es el Excel oficial
+
+Consulta del usuario: ¿se puede vincular la app con el SIAGIE del MINEDU? Verificado contra fuentes oficiales (2026-12-09):
+
+- **No hay API pública para terceros**: no aparece un portal de desarrolladores ni contrato de integración para colegios; los sistemas comerciales peruanos también exportan archivos (un vendor declara "integración directa prevista para 2027" como roadmap propio, no del MINEDU). Una API directa exigiría convenio institucional con MINEDU/OTIC, fuera del alcance de una escuela.
+- **La vía oficial documentada es Excel**: Evaluación → Registro de calificaciones → Periodo por Excel; solo el administrador de la IE carga; el archivo debe corresponder a grado/sección/periodo y **no se debe renombrar** el archivo descargado del SIAGIE (pág. oficial de Evaluación SIAGIE). También hay plantillas de carga masiva para matrícula y asistencia.
+- **Estado de nuestra app**: `exportRegNotas` ya calcula el NL y la conclusión descriptiva por competencia, y el ciclo guarda `codigo_modular`, `nivel` y `plantilla_regnotas_url` (migración 008). Pero genera su propio workbook (columnas ID/Cód. Estudiante **vacías**, orden alfabético), pensado como formato de impresión/archivo, no como carga segura a SIAGIE.
+- **Puente propuesto** (cuando el usuario decida): secretaría descarga la plantilla **desde SIAGIE** (trae los códigos de los estudiantes matriculados), la sube a nuestra app, la app casa estudiantes por DNI/nombre y rellena solo NL y conclusión **sin tocar estructura ni nombre de archivo**, y secretaría la vuelve a cargar en SIAGIE y procesa. Probar primero con una sección/área/periodo y re-descargar para comparar.
+- **Lo que no se debe hacer**: dar la clave de SIAGIE a un bot automatizado que "entre solo" (captcha, bloqueo de cuenta, riesgo de credenciales del director); la carga por Excel con la cuenta del administrador de la IE es el camino soportado.
+- Nota: `students` no tiene columna de código SIAGIE del estudiante (columnas actuales verificadas); el match sería por DNI/nombre, o se agrega un campo opcional si la plantilla lo exige.
+
 
 
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
