@@ -149,6 +149,16 @@ Consulta del usuario: ¿el camino de carga masiva ya está preparado para cuando
 
 **Arreglo recomendado antes de cerrar/abrir el ciclo (bounded, pendiente de aprobación):** rehacer el importador de alumnos con mapeo de encabezados en español (nombre, DNI, grado-sección, fecha de nacimiento, apoderado y su DNI/teléfono, dirección, teléfono, foto URL), validación con reporte por fila (obligatorios, clase existente en el ciclo, duplicados por DNI en archivo y en base), vista previa con conteos antes de confirmar, guardado por tandas con resultado real (insertados/omitidos/fallados) en vez del alerta incondicional, y botón de descargar plantilla de ejemplo. Docentes y secciones se pueden crear en la misma apertura con un script único de carga (CSV validado) o a mano; no amerita UI nueva para una tarea de una sola vez.
 
+**Implementado (commit `1c7b9d6`, pusheado; verificado en el bundle de producción):**
+
+- Nuevo `src/lib/importStudents.js` (puro, testeable): mapea encabezados en español (acepta arrays u objetos), limpia DNI (numérico de Excel → 8 dígitos con ceros a la izquierda), normaliza fechas (celda fecha, serial Excel, `dd/mm/aaaa`, ISO), exige nombre y clase, valida que la sección exista en el ciclo y rechaza duplicados por DNI (en el archivo y contra la base) y por nombre+sección. Sin columnas obligatorias devuelve error claro.
+- `Students.jsx`: lee con `cellDates`, muestra vista previa con los rechazos por fila y pide confirmación antes de importar (nada entra sin tu OK); botón **Plantilla** que descarga `Plantilla_alumnos.xlsx` solo con encabezados.
+- `importStudentsBulk`: guarda por tandas de 100 con conteo real insertados/fallados (en cola), no el alerta incondicional anterior. En ciclo cerrado no importa ni encola.
+- **Probado**: tests del mapeador (16 casos) + E2E con un `.xlsx` real generado y leído como hace la pantalla: 2 válidos insertados en un ciclo temporal `zz-2099` (luego borrado con sus alumnos), duplicado en base y sección mala rechazados; 191 alumnos intactos. `npm run build` verde; lint solo preexistente.
+
+**Hallazgo lateral (pendiente aparte):** la tabla `students` **no tiene columnas `address` ni `phone`**, y `TABLE_COLUMNS` las filtra: lo que se escribe en Dirección/Teléfono del formulario de alumno nunca llega a la base (solo vive en la caché local hasta la próxima descarga completa). Por eso el importador **no** incluye esas dos columnas en su plantilla. Arreglo futuro sugerido: migración `009` con `ALTER TABLE students ADD COLUMN address text, ADD COLUMN phone text` + agregarlas a `TABLE_COLUMNS`.
+
+
 
 
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
