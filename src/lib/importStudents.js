@@ -17,6 +17,8 @@ const COLUMNAS = {
   dni: ['dni', 'documento', 'nrodocumento', 'dnialumno', 'documentoalumno', 'codigodocumento'],
   classId: ['gradoyseccion', 'gradoseccion', 'gradoysecion', 'grado', 'seccion', 'clase', 'curso', 'gradelevel', 'gradeysecion'],
   birthDate: ['fechadenacimiento', 'nacimiento', 'fnacimiento', 'fechanac'],
+  address: ['direccion', 'domicilio'],
+  phone: ['telefono', 'celular', 'telefonoalumno', 'celularalumno', 'telefonodelestudiante'],
   guardianName: ['apoderado', 'nombredelapoderado', 'nombreapoderado', 'padremadreotutor', 'tutor', 'apoderadotutor'],
   guardianDni: ['dnidelapoderado', 'dniapoderado', 'documentoapoderado', 'dnipadre', 'dnimadre', 'dnitutor', 'dnidelpadre'],
   guardianPhone: ['telefonodelapoderado', 'telefonoapoderado', 'celularapoderado', 'telefonopadre', 'celularpadre', 'telefonotutor'],
@@ -79,8 +81,8 @@ const claseCanon = (valor, classes) => {
 };
 
 export const STUDENT_TEMPLATE_HEADERS = [
-  'Nombres', 'DNI', 'Grado y Sección', 'Fecha de nacimiento',
-  'Apoderado', 'DNI del apoderado', 'Teléfono del apoderado', 'Foto URL'
+  'Nombres', 'DNI', 'Grado y Sección', 'Fecha de nacimiento', 'Dirección',
+  'Teléfono', 'Apoderado', 'DNI del apoderado', 'Teléfono del apoderado', 'Foto URL'
 ];
 
 export function mapStudentRows(data, { classes = [], existingStudents = [] } = {}) {
@@ -175,6 +177,8 @@ export function mapStudentRows(data, { classes = [], existingStudents = [] } = {
       classId: clase,
       gradeLevel: clase,
       birthDate: normalizarFecha(valor(fila, 'birthDate')),
+      address: limpiarTexto(valor(fila, 'address')),
+      phone: limpiarTexto(valor(fila, 'phone')),
       guardianName: limpiarTexto(valor(fila, 'guardianName')),
       guardianDni: limpiarDni(valor(fila, 'guardianDni')),
       guardianPhone: limpiarTexto(valor(fila, 'guardianPhone')),

@@ -1268,7 +1268,7 @@ useEffect(() => {
 
   const TABLE_COLUMNS = useMemo(() => ({
     users: ['id', 'username', 'password', 'name', 'role', 'assignments', 'created_at', 'updated_at', 'force_logout'],
-    students: ['id', 'name', 'dni', 'class_id', 'guardian_name', 'guardian_dni', 'guardian_phone', 'birth_date', 'created_at', 'updated_at', 'grade_level', 'photo_url'],
+    students: ['id', 'name', 'dni', 'class_id', 'guardian_name', 'guardian_dni', 'guardian_phone', 'birth_date', 'created_at', 'updated_at', 'grade_level', 'photo_url', 'address', 'phone'],
     subjects: ['id', 'name', 'competencies', 'created_at', 'updated_at'],
     classes: ['id', 'name', 'created_at', 'updated_at', 'color'],
     grades: ['id', 'student_id', 'subject', 'competency_id', 'period', 'score', 'conclusion', 'created_at', 'updated_at'],
@@ -1295,6 +1295,10 @@ useEffect(() => {
       if (!allowed.includes(snakeKey)) continue;
       const val = item[key];
       if (val === null || val === undefined) continue;
+      // address/phone (migración 009): si vienen vacíos no se envían. Así la
+      // app sigue guardando alumnos aunque la migración aún no se haya
+      // corrido, y un vacío nunca borra un dato ya cargado.
+      if (table === 'students' && (snakeKey === 'address' || snakeKey === 'phone') && String(val).trim() === '') continue;
       if (typeof val === 'object' && !Array.isArray(val) && !(val instanceof Date) && !(val instanceof File)) {
         try { result[snakeKey] = JSON.stringify(val); } catch { result[snakeKey] = val; }
       } else {
