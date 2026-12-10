@@ -1694,15 +1694,30 @@ useEffect(() => {
     deleteFromSupabase('students', id);
   };
 
+  // Espera estudiantes ya mapeados/validados (src/lib/importStudents.js).
+  // Guarda por tandas y devuelve el conteo real: insertados en el servidor
+  // vs. fallados (quedan en la cola de reintento o fueron bloqueados).
   const importStudentsBulk = async (data) => {
-    const newStudents = data.map(s => ({ ...s, id: generateId(), createdAt: new Date().toISOString() }));
+    const lista = Array.isArray(data) ? data.filter(Boolean) : [];
+    if (lista.length === 0) return { inserted: 0, failed: 0, total: 0 };
+    if (soloLecturaRef.current) return { inserted: 0, failed: lista.length, total: lista.length, blocked: true };
+
+    const newStudents = lista.map(s => ({ ...s, id: generateId(), createdAt: new Date().toISOString() }));
     setStudents(prev => {
       const updated = [...prev, ...newStudents];
-      localStorage.setItem('edu_students', JSON.stringify(updated));
+      try { localStorage.setItem('edu_students', JSON.stringify(updated)); } catch { /* sin cuota: se sincroniza igual */ }
       return updated;
     });
-    await safeSync('students', newStudents, true);
-    return newStudents.length;
+
+    let inserted = 0;
+    let failed = 0;
+    const CHUNK = 100;
+    for (let i = 0; i < newStudents.length; i += CHUNK) {
+      const chunk = newStudents.slice(i, i + CHUNK);
+      const okChunk = await safeSync('students', chunk, true);
+      if (okChunk) inserted += chunk.length; else failed += chunk.length;
+    }
+    return { inserted, failed, total: newStudents.length };
   };
 
   const addSubject = (subject) => {

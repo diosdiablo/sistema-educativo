@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
-import { Plus, Trash2, Upload, Edit2, X, Search, Users, GraduationCap, UserCheck, Save, Shuffle, ExternalLink, Camera } from 'lucide-react';
+import { Plus, Trash2, Upload, Edit2, X, Search, Users, GraduationCap, UserCheck, Save, Shuffle, ExternalLink, Camera, Download } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../lib/supabase';
+import { mapStudentRows, STUDENT_TEMPLATE_HEADERS } from '../lib/importStudents';
 
 // Sistema de estudiantes - Gestión de alumnos
 
@@ -126,19 +127,37 @@ export default function Students() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const data = new Uint8Array(event.target.result);
-        const workbook = XLSX.read(data, { type: 'array' });
+        const workbook = XLSX.read(data, { type: 'array', cellDates: true });
         const firstSheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[firstSheetName];
         const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
 
-        if (jsonData.length > 0) {
-          importStudentsBulk(jsonData);
-          alert(`¡Análisis completado! Se han procesado los datos del archivo Excel.`);
+        const resultado = mapStudentRows(jsonData, { classes, existingStudents: students });
+        const listaRechazados = resultado.rejected.slice(0, 10)
+          .map(r => `• Fila ${r.row}${r.name ? ` (${r.name})` : ''}: ${r.reason}`).join('\n');
+
+        if (resultado.students.length === 0) {
+          alert(`No hay alumnos válidos para importar en este archivo.\n\n${listaRechazados || 'El archivo parece estar vacío.'}`);
+          return;
+        }
+
+        const detalle = resultado.rejected.length
+          ? `\n\nSe omitirán ${resultado.rejected.length} fila(s):\n${listaRechazados}${resultado.rejected.length > 10 ? `\n• …y ${resultado.rejected.length - 10} más` : ''}`
+          : '';
+        const confirmado = window.confirm(`Se importarán ${resultado.students.length} alumnos al ciclo activo.${detalle}\n\n¿Continuar?`);
+        if (!confirmado) {
+          alert('Importación cancelada. No se agregó ningún alumno.');
+          return;
+        }
+
+        const res = await importStudentsBulk(resultado.students);
+        if (res.failed > 0) {
+          alert(`Importación terminada con observaciones:\n\n• Guardados en el servidor: ${res.inserted}\n• No guardados aún: ${res.failed} (quedan en cola de reintento; revisá tu conexión y volvé a intentar)\n• Omitidos por validación: ${resultado.rejected.length}`);
         } else {
-          alert('El archivo Excel parece estar vacío o no se pudo leer correctamente.');
+          alert(`¡Listo! Se importaron ${res.inserted} alumnos.${resultado.rejected.length ? `\nSe omitieron ${resultado.rejected.length} fila(s) por validación (ver la lista anterior).` : ''}`);
         }
       } catch (error) {
         console.error("Error leyendo Excel:", error);
@@ -150,6 +169,14 @@ export default function Students() {
       }
     };
     reader.readAsArrayBuffer(file);
+  };
+
+  const handleDownloadTemplate = () => {
+    const hoja = XLSX.utils.aoa_to_sheet([STUDENT_TEMPLATE_HEADERS]);
+    hoja['!cols'] = STUDENT_TEMPLATE_HEADERS.map((h) => ({ wch: Math.max(16, h.length + 2) }));
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, 'Alumnos');
+    XLSX.writeFile(libro, 'Plantilla_alumnos.xlsx');
   };
 
   const assignedClassNames = useMemo(() => {
@@ -343,6 +370,19 @@ export default function Students() {
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload size={16} /> Excel
+            </button>
+          )}
+          {isAdmin && (
+            <button
+              onClick={handleDownloadTemplate}
+              title="Descarga una plantilla Excel vacía con los encabezados que reconoce el importador"
+              style={{
+                display: 'flex', alignItems: 'center', gap: '8px',
+                background: 'var(--bg-color-surface)', color: 'var(--text-primary)', border: '1px solid var(--border-color)',
+                padding: '0.55rem 1rem', borderRadius: '20px', fontWeight: 500, cursor: 'pointer', fontSize: '0.875rem'
+              }}
+            >
+              <Download size={16} /> Plantilla
             </button>
           )}
 
