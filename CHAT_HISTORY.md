@@ -131,6 +131,24 @@ Consulta del usuario: ¿se puede vincular la app con el SIAGIE del MINEDU? Verif
 - **Lo que no se debe hacer**: dar la clave de SIAGIE a un bot automatizado que "entre solo" (captcha, bloqueo de cuenta, riesgo de credenciales del director); la carga por Excel con la cuenta del administrador de la IE es el camino soportado.
 - Nota: `students` no tiene columna de código SIAGIE del estudiante (columnas actuales verificadas); el match sería por DNI/nombre, o se agrega un campo opcional si la plantilla lo exige.
 
+### Carga masiva al abrir un ciclo: el importador de alumnos está roto (hallazgo 2026-12-09)
+
+Consulta del usuario: ¿el camino de carga masiva ya está preparado para cuando haya que subir datos en bloque (alumnos/docentes/secciones del ciclo nuevo)? Revisado contra el código desplegado (HEAD) + simulación sin tocar la base:
+
+| Dato | Estado hoy |
+|---|---|
+| **Alumnos (Excel, botón "Excel" en Alumnos)** | ❌ **Roto.** `Students.jsx:135` lee el Excel con `header: 1` (filas como arrays) pero `importStudentsBulk` (`StoreContext.jsx:1697`) hace `{...fila}` sobre el array → claves numéricas `0..5`; `prepareForSupabase` filtra por `TABLE_COLUMNS` y a Supabase solo llegan `id/created_at/ciclo_id`. Como `students.name` y `class_id` son requeridos (verificado en el OpenAPI), el upsert falla, `safeSync` lo encola para siempre y la pantalla igual anuncia "¡Análisis completado!". La cabecera también se importaría como un alumno más. **No usar el botón hasta arreglarlo.** |
+| **Docentes/usuarios** | ⚠️ Uno por uno en Usuarios (`register` → `/api/staff`). Sin importador masivo en la app; crear 40 a mano es tedioso pero posible. |
+| **Secciones** | ⚠️ Una por una en Grados y Secciones (`addClass`). 21 secciones a mano: viable, molesto. |
+| **Áreas y competencias** | ✅ Listas: catálogo nacional (12 áreas con competencias) en tabla `subjects`, **sin filtro por ciclo**; aparecen igual en el ciclo nuevo. |
+| **Fechas de bimestres** | ✅ Pantalla existente (`updatePeriodDates`), ids ya por ciclo (`ciclo:periodo`). |
+| **Instrumentos (plantillas)** | ✅ "Importar JSON" en Instrumentos funciona con deduplicación por título/tipo y reporte de omitidos. |
+| **Notas/evaluaciones históricas** | ❌ Sin importador de notas desde Excel. En un ciclo nuevo no hace falta al abrir (arranca vacío y se carga en el año), pero sí si se migrara historial de otro sistema. |
+| **Fotos de estudiantes** | ⚠️ Una por una desde la ficha (sube a `student-photos`); sin carga masiva en la app. |
+| **Apoderados** | ✅ No necesitan cuentas: se cargan como campos del alumno (DNI + fecha del hijo). Si el Excel de alumnos trae esos campos, quedan listos para el portal. |
+
+**Arreglo recomendado antes de cerrar/abrir el ciclo (bounded, pendiente de aprobación):** rehacer el importador de alumnos con mapeo de encabezados en español (nombre, DNI, grado-sección, fecha de nacimiento, apoderado y su DNI/teléfono, dirección, teléfono, foto URL), validación con reporte por fila (obligatorios, clase existente en el ciclo, duplicados por DNI en archivo y en base), vista previa con conteos antes de confirmar, guardado por tandas con resultado real (insertados/omitidos/fallados) en vez del alerta incondicional, y botón de descargar plantilla de ejemplo. Docentes y secciones se pueden crear en la misma apertura con un script único de carga (CSV validado) o a mano; no amerita UI nueva para una tarea de una sola vez.
+
 
 
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
