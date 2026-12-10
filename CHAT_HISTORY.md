@@ -91,6 +91,36 @@ Diseño corto propuesto (bounded, pendiente de "sí" del usuario): migración `0
 - **Verificado tras aplicar la 008 (2026-12-09)**, con `scripts/diag-identidad-verificar.mjs` y `scripts/diag-identidad-prueba.mjs` (admin temporal `zz_ciclo_temp`, borrado al final): columnas presentes con los valores de 2026 (`#004d4d`, `#1a73e8`, `0579086-0`, `SECUNDARIA`); el temporal pudo por RLS cambiar los colores y el `logo_url`, `anon` veía el color nuevo en el ciclo activo, subió un logo al bucket `branding` y se leyó sin sesión. Todo restaurado (`logo_url=null`, colores originales), bucket vacío y datos intactos (191 alumnos, 3 usuarios). El GET público inmediato al borrado devolvió 200 por caché del CDN; el listado del bucket confirmó que el objeto ya no existe.
 - Pendiente al integrar el rework: aplicar `schoolBranding` + `var(--sidebar-bg)` en `BoletaNotas.jsx`.
 
+### Auditoría de readiness para 40+ docentes (2026-12-09, segunda auditoría)
+
+**Veredicto: SÍ está lista para desplegar a ~40 docentes (~500 alumnos / ~400 apoderados), con condiciones menores.** Lo bloqueante de la auditoría del 2026-11-30 (base abierta, passwords en texto plano, login por comparación en cliente) está cerrado y verificado hoy contra producción. La planificación con IA **no** funciona (detalle abajo) y las funciones del rework sin commitear no están en producción, pero el núcleo (login, notas, asistencia, instrumentos, chat, reportes, portal de padres) sí.
+
+Verificado hoy (probes con anon key, docente temporal creado/borrado, y lectura de código):
+
+| Área | Resultado |
+|---|---|
+| Build / deploy | ✅ `npm run build` verde; HEAD `6f31377` con Vercel `success`; `.env` y `dist/` fuera de git |
+| Anon (sin sesión) | ✅ 0 filas en students/users/grades/attendance/evaluations/chat/planning; solo el ciclo activo en `ciclos` |
+| Portal de padres | ✅ `parent_portal` solo con DNI → `ok:false,error:"datos"`, sin hijos (probado con un DNI real: no filtra) |
+| Docente temporal vs datos ajenos | ✅ PATCH/DELETE sobre una evaluación de otro → **0 filas** (dueño o admin); chat ajeno → 0 mensajes visibles; PATCH a `ciclos` como docente → 0 filas |
+| Lectura entre docentes | ⚠️ por diseño (`004:20-21`): todo el personal lee todo el colegio (incl. DNI/teléfono del apoderado); el filtro por asignación es de interfaz, no de seguridad |
+| Secretos en el bundle | ✅ `service_role` y `GROQ_API_KEY` **no** están en `dist/`; solo la anon key (pública por diseño, protegida por RLS). `deepseek.js`/`gemini.js` leen claves `VITE_*` pero nadie los importa (0 menciones en dist) |
+| Sesiones | ✅ Auth real, `users.password` vacío en las 3 cuentas, logout limpia caché `edu_*` (PC compartida), expulsión con ban server-side (verificado en sesión anterior) |
+| Carga inicial | ⚠️ evaluaciones: 2409 filas ≈ **3,6 MB** sin filtrar (el docente filtra por su clase/asignatura y el delta <24 h ayuda); asistencia 383 KB, alumnos 74 KB |
+| IA (Groq) | ❌ rota por dos lados: `src/lib/groq.js:15` no manda `Authorization` (el servidor exige sesión → 401 desde la app) y falta `GROQ_API_KEY` en Vercel (con token válido → 500 verificado). Arreglo chico: mandar el token + cargar la key + redeploy |
+
+Condiciones antes/durante el rollout (ninguna bloquea el núcleo):
+
+1. **Higiene de repo público** (`private=false` verificado): el historial tuvo un `.env` viejo (5 ocurrencias de claves viejas), pero VAPID fue rotado y la Groq vieja está muerta; `SUPABASE_SERVICE_ROLE_KEY` **nunca** estuvo en el historial de `.env` (0 ocurrencias). En HEAD no hay credenciales (patrón estructurado: solo un falso positivo histórico). Igual conviene: cambiar ya la contraseña temporal de `fcanevaro` desde Usuarios (la bitácora registra que quedó temporal pasada por chat) y pasar el repo a privado cuando se pueda.
+2. **Plan de Supabase**: no se puede ver desde acá (egress/realtime). Con 40 docentes, revisar el dashboard el primer mes; si es free, el egress (5 GB/mes) es el primer límite en riesgo.
+3. **Rework sin commitear** (`BoletaNotas.jsx`, `Schedule.jsx`, generator, `supabase-schema.sql`): producción corre el código de HEAD; esas funciones nuevas **no** están desplegadas. Integrarlas es un paso previo solo si el rollout las promete.
+4. **Escala a vigilar**: solo `instrument_evaluations` pagina de a 1000; el resto de tablas corta en 1000 en silencio (hoy todas <1000; `behavior` con 500 alumnos puede pasarlas en el año). Realtime: 1 canal por cliente con `postgres_changes` en ~13 tablas. Chat: polling 5 s con `limit(50)`.
+5. **`edu_reports` solo local**: los informes subidos en Planificación viven como dataURL en el navegador de cada docente (`PlanningDocuments.jsx:1029`); no los ve el admin desde otra PC y se borran al limpiar caché. Migrar al bucket `documentos` (existe pero está vacío salvo la carpeta).
+6. **Buckets públicos**: `student-photos` y `documentos` son públicos y hoy están vacíos; cuando se usen, tratar las URLs como sensibles (ideal: privados con URLs firmadas).
+7. **Dependencias**: `npm audit --omit=dev` → 6 vulnerabilidades (1 moderate, 5 high: `xlsx` sin fix, `ws`, `react-router`). Mantenimiento programado con pruebas; no es explotable directo en este contexto (plantillas de origen confiable).
+8. **Lint**: 138 problemas en el árbol actual (0 `rules-of-hooks`; mayoría variables sin usar). Cosmético, no bloquea.
+
+
 
 ### Portal de padres: por qué el PIN no puede vivir en la pantalla (diseño para ~400 apoderados)
 
