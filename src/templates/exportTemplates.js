@@ -918,3 +918,322 @@ ${competencies.map((_, ci) => `<mergeCell ref="${compCols[ci].nl}1:${compCols[ci
   const outBuf = await zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
   return outBuf;
 };
+
+// -------------------------------------------------------------------
+// Llenado de la plantilla SIAGIE "Periodo por Excel":
+// secretaría descarga la plantilla desde el SIAGIE (Evaluación →
+// Registro de calificaciones → Periodo por Excel), la sube acá, la app
+// rellena NL y conclusión descriptiva desde instrument_evaluations y
+// devuelve el MISMO archivo (mismo nombre y estructura) listo para
+// volver a subir al SIAGIE. Solo se editan las celdas de nota en el XML
+// de la hoja de datos; el resto del workbook queda intacto.
+// -------------------------------------------------------------------
+
+const colLetrasANum = (letras) => String(letras || '').split('').reduce((a, ch) => a * 26 + (ch.charCodeAt(0) - 64), 0);
+const numAColLetras = (n) => {
+  let s = '';
+  let x = n;
+  while (x > 0) {
+    const m = (x - 1) % 26;
+    s = String.fromCharCode(65 + m) + s;
+    x = Math.floor((x - 1) / 26);
+  }
+  return s;
+};
+
+const decodificarXml = (s) => String(s ?? '')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+
+const claveNormalizada = (s) => String(s ?? '')
+  .toUpperCase()
+  .normalize('NFD')
+  .split('')
+  .filter((ch) => { const c = ch.charCodeAt(0); return c < 0x300 || c > 0x36f; })
+  .join('')
+  .replace(/[^A-Z0-9]/g, '');
+
+const parsearSharedStrings = (xml) => {
+  if (!xml) return [];
+  const textos = [];
+  const re = /<si>([\s\S]*?)<\/si>/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    textos.push(decodificarXml(m[1].replace(/<[^>]+>/g, '')));
+  }
+  return textos;
+};
+
+const parsearFilasHoja = (xml, shared) => {
+  const filas = new Map();
+  const rowRe = /<row\b[^>]*\br="(\d+)"[^>]*>([\s\S]*?)<\/row>/g;
+  let rm;
+  while ((rm = rowRe.exec(xml))) {
+    const numero = Number(rm[1]);
+    const inner = rm[2];
+    const celdas = new Map();
+    const cellRe = /<c\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    let cm;
+    while ((cm = cellRe.exec(inner))) {
+      const attrs = cm[1] || '';
+      const ref = (attrs.match(/\br="([^"]+)"/) || [])[1];
+      if (!ref || !/^[A-Z]+\d+$/.test(ref)) continue;
+      const tipo = (attrs.match(/\bt="([^"]+)"/) || [])[1] || 'n';
+      const cuerpo = cm[2] || '';
+      let texto = '';
+      const isMatch = cuerpo.match(/<t[^>]*>([\s\S]*?)<\/t>/);
+      const vMatch = cuerpo.match(/<v>([\s\S]*?)<\/v>/);
+      if (isMatch) texto = decodificarXml(isMatch[1]);
+      else if (vMatch) texto = tipo === 's' ? (shared[Number(vMatch[1])] ?? '') : decodificarXml(vMatch[1]);
+      const colMatch = ref.match(/^([A-Z]+)(\d+)$/);
+      celdas.set(ref, { ref, texto, col: colMatch[1], colNum: colLetrasANum(colMatch[1]) });
+    }
+    filas.set(numero, celdas);
+  }
+  return filas;
+};
+
+const ponerCeldaInline = (xml, numeroFila, colNum, texto) => {
+  const col = numAColLetras(colNum);
+  const ref = `${col}${numeroFila}`;
+  const rowRe = new RegExp(`(<row\\b[^>]*\\br="${numeroFila}"[^>]*>)([\\s\\S]*?)(</row>)`);
+  if (!rowRe.test(xml)) return xml;
+  return xml.replace(rowRe, (_, apertura, inner, cierre) => {
+    const sinTipo = (attrs) => attrs.replace(/\s+t="[^"]*"/g, '');
+    const hacerCelda = (attrs) => (texto
+      ? `<c ${sinTipo(attrs)} t="inlineStr"><is><t>${escapeXml(texto)}</t></is></c>`
+      : `<c ${sinTipo(attrs)}/>`);
+    let nuevoInner = inner;
+    const reSelf = new RegExp(`<c\\s+([^>]*\\br="${ref}"[^>]*?)\\/>`);
+    const rePar = new RegExp(`<c\\s+([^>]*\\br="${ref}"[^>]*?)>[\\s\\S]*?</c>`);
+    if (reSelf.test(inner)) {
+      nuevoInner = inner.replace(reSelf, (_m, attrs) => hacerCelda(attrs));
+    } else if (rePar.test(inner)) {
+      nuevoInner = inner.replace(rePar, (_m, attrs) => hacerCelda(attrs));
+    } else if (texto) {
+      const estilo = (inner.match(/<c\s[^>]*\bs="([^"]+)"/) || [])[1];
+      const nueva = `<c r="${ref}"${estilo ? ` s="${estilo}"` : ''} t="inlineStr"><is><t>${escapeXml(texto)}</t></is></c>`;
+      let insertarEn = inner.length;
+      const reCualquiera = /<c\s[^>]*\br="([A-Z]+)\d+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g;
+      let am;
+      while ((am = reCualquiera.exec(inner))) {
+        if (colLetrasANum(am[1]) > colNum) { insertarEn = am.index; break; }
+      }
+      nuevoInner = inner.slice(0, insertarEn) + nueva + inner.slice(insertarEn);
+    }
+    return apertura + nuevoInner + cierre;
+  });
+};
+
+const cualitativoAlumnoCompetencia = (instrumentEvaluations, student, competencyId, period) => {
+  const stdEvals = (instrumentEvaluations || []).filter((ev) => {
+    const cid = ev.competencyId || ev.competency_id;
+    if (cid !== competencyId) return false;
+    const evPeriod = ev.period !== undefined ? ev.period : ev.periodo;
+    if (String(evPeriod) !== String(period)) return false;
+    return ev.studentId === student.id || ev.student_id === student.id
+      || (ev.student_name && student.name && ev.student_name === student.name);
+  });
+  const porInstrumento = {};
+  stdEvals.forEach((ev) => {
+    const clave = ev.activityName || ev.instrumentId || ev.instrument_id;
+    if (!porInstrumento[clave]) porInstrumento[clave] = ev;
+  });
+  const nums = Object.values(porInstrumento)
+    .map((ev) => QUAL_TO_NUMBER[ev.qualitative || getQualFromScore(ev.score) || ''])
+    .filter((n) => n);
+  if (!nums.length) return '';
+  const avg = nums.reduce((a, b) => a + b, 0) / nums.length;
+  if (avg >= 3.5) return 'AD';
+  if (avg >= 2.5) return 'A';
+  if (avg >= 1.5) return 'B';
+  return 'C';
+};
+
+const GRADO_PALABRAS = { PRIMERO: 1, SEGUNDO: 2, TERCERO: 3, CUARTO: 4, QUINTO: 5, SEXTO: 6, SEPTIMO: 7 };
+
+const numeroDeGrado = (texto) => {
+  const t = String(texto ?? '').toUpperCase();
+  const dig = t.match(/\d+/);
+  if (dig) return Number(dig[0]);
+  for (const [palabra, num] of Object.entries(GRADO_PALABRAS)) {
+    if (t.includes(palabra)) return num;
+  }
+  return null;
+};
+
+export const fillSiagieTemplate = async (file, { students = [], instrumentEvaluations = [], subjects = [], subjectId, period, className } = {}) => {
+  const subject = (subjects || []).find((s) => s.id === subjectId || String(s.id) === String(subjectId));
+  if (!subject) throw new Error('Seleccioná un área curricular.');
+  if (!period) throw new Error('Seleccioná el bimestre.');
+  if (!className) throw new Error('Seleccioná el grado y la sección.');
+
+  const buffer = await file.arrayBuffer();
+  const zip = await JSZip.loadAsync(buffer);
+
+  const sharedXml = zip.file('xl/sharedStrings.xml') ? await zip.file('xl/sharedStrings.xml').async('string') : '';
+  const shared = parsearSharedStrings(sharedXml);
+
+  const wbXml = await zip.file('xl/workbook.xml').async('string');
+  const relsXml = zip.file('xl/_rels/workbook.xml.rels') ? await zip.file('xl/_rels/workbook.xml.rels').async('string') : '';
+  const rels = new Map();
+  const relRe = /<Relationship\b([^>]*?)\/>/g;
+  let relM;
+  while ((relM = relRe.exec(relsXml))) {
+    const id = (relM[1].match(/\bId="([^"]+)"/) || [])[1];
+    let target = (relM[1].match(/\bTarget="([^"]+)"/) || [])[1] || '';
+    if (id && target) {
+      target = target.replace(/^\//, '');
+      if (!target.startsWith('xl/')) target = `xl/${target}`;
+      rels.set(id, target);
+    }
+  }
+
+  const hojas = [];
+  const sheetRe = /<sheet\b([^>]*?)\/>/g;
+  let shM;
+  while ((shM = sheetRe.exec(wbXml))) {
+    const attrs = shM[1];
+    const name = decodificarXml((attrs.match(/\bname="([^"]+)"/) || [])[1] || '');
+    const rid = (attrs.match(/\br:id="([^"]+)"/) || [])[1];
+    const path = rels.get(rid);
+    if (name && path && zip.file(path)) hojas.push({ name, path });
+  }
+  if (!hojas.length) throw new Error('El archivo no parece un Excel del SIAGIE (no se encontraron hojas).');
+
+  // Buscar la hoja de datos: encabezados con Cód. Estudiante / Nombres / NL.
+  let datos = null;
+  for (const hoja of hojas) {
+    const xml = await zip.file(hoja.path).async('string');
+    const filas = parsearFilasHoja(xml, shared);
+    for (let n = 1; n <= 8 && !datos; n++) {
+      const celdas = filas.get(n);
+      if (!celdas) continue;
+      const entradas = [...celdas.values()];
+      const clave = (e) => claveNormalizada(e.texto);
+      const cod = entradas.find((e) => clave(e).includes('ESTUDIANTE') && clave(e).includes('COD'));
+      const nom = entradas.find((e) => clave(e).includes('NOMBRE'));
+      const nlCols = entradas.filter((e) => clave(e) === 'NL').map((e) => e.colNum).sort((a, b) => a - b);
+      const idCol = entradas.find((e) => clave(e) === 'ID');
+      if (cod && nom && nlCols.length) {
+        datos = {
+          hoja, xml, filas,
+          headerRow: n,
+          codeColNum: cod.colNum,
+          nameColNum: nom.colNum,
+          idColNum: idCol ? idCol.colNum : null,
+          nlColNums: nlCols,
+          conclColNums: nlCols.map((c) => c + 1)
+        };
+      }
+    }
+    if (datos) break;
+  }
+  if (!datos) {
+    throw new Error('No se reconoció la plantilla: no se encontró la hoja de datos con las columnas "Cód. Estudiante", "Nombres" y "NL". Debe ser el archivo descargado de SIAGIE en Evaluación → Registro de calificaciones → Periodo por Excel, sin modificar.');
+  }
+
+  const competencias = subject.competencies || [];
+  if (datos.nlColNums.length !== competencias.length) {
+    throw new Error(`El área seleccionada (${subject.name}) tiene ${competencias.length} competencia(s), pero la plantilla trae ${datos.nlColNums.length} columna(s) de NL. Elegí el área que corresponde a la hoja "${datos.hoja.name}".`);
+  }
+
+  // Metadatos de la hoja Parametros (periodo/grado/sección reales del archivo).
+  const meta = { periodoCodigo: '', periodoTexto: '', gradoTexto: '', seccionTexto: '' };
+  const hojaParam = hojas.find((h) => claveNormalizada(h.name) === 'PARAMETROS');
+  if (hojaParam) {
+    const filasParam = parsearFilasHoja(await zip.file(hojaParam.path).async('string'), shared);
+    for (const celdas of filasParam.values()) {
+      const ordenadas = [...celdas.values()].sort((a, b) => a.colNum - b.colNum);
+      const etiqueta = claveNormalizada(ordenadas[0]?.texto);
+      const resto = ordenadas.slice(1).map((c) => c.texto).filter((t) => String(t).trim() !== '');
+      if (etiqueta === 'PERIODO' && resto.length) {
+        meta.periodoCodigo = resto[0];
+        meta.periodoTexto = resto[1] || '';
+      } else if (etiqueta === 'GRADO' && resto.length) {
+        meta.gradoTexto = resto[resto.length - 1];
+      } else if (etiqueta === 'SECCION' && resto.length) {
+        meta.seccionTexto = resto[resto.length - 1];
+      }
+    }
+  }
+  const periodoPlantilla = (meta.periodoCodigo.match(/\d+/) || [])[0];
+  if (periodoPlantilla && String(periodoPlantilla) !== String(period)) {
+    throw new Error(`La plantilla es del periodo ${meta.periodoCodigo} (${meta.periodoTexto || ''}) pero seleccionaste el Bimestre ${period}. Subí la plantilla de ese bimestre.`);
+  }
+  const gradoPlantilla = numeroDeGrado(meta.gradoTexto);
+  const gradoEsperado = numeroDeGrado(className);
+  if (gradoPlantilla != null && gradoEsperado != null && gradoPlantilla !== gradoEsperado) {
+    throw new Error(`La plantilla es de ${meta.gradoTexto} pero seleccionaste ${className}. Deben coincidir.`);
+  }
+  const seccionEsperada = String(className).trim().split(/\s+/).pop()?.toUpperCase().replace(/^\d+$/, '') || '';
+  const seccionPlantilla = String(meta.seccionTexto || '').trim().toUpperCase().replace(/^0+(?=\w)/, '');
+  if (seccionPlantilla && seccionEsperada && seccionPlantilla !== seccionEsperada) {
+    throw new Error(`La plantilla es de la sección ${meta.seccionTexto} pero seleccionaste ${className}. Deben coincidir.`);
+  }
+
+  // Índices de alumnos: por DNI (columna ID) y por nombre normalizado.
+  const claseLimpia = String(className).trim().toLowerCase();
+  const ordenTun = [...students].sort((a, b) => {
+    const aEs = [a.gradeLevel, a.classId].some((v) => String(v || '').trim().toLowerCase() === claseLimpia) ? 0 : 1;
+    const bEs = [b.gradeLevel, b.classId].some((v) => String(v || '').trim().toLowerCase() === claseLimpia) ? 0 : 1;
+    return aEs - bEs;
+  });
+  const porDni = new Map();
+  const porNombre = new Map();
+  for (const s of ordenTun) {
+    if (!s?.name) continue;
+    const dni = String(s.dni || '').replace(/\D/g, '');
+    if (dni && !porDni.has(dni)) porDni.set(dni, s);
+    const k = claveNormalizada(s.name);
+    if (!porNombre.has(k)) porNombre.set(k, s);
+  }
+
+  let xml = datos.xml;
+  const sinCoincidencia = [];
+  let coincidentes = 0;
+  let conNotas = 0;
+  const filasOrdenadas = [...datos.filas.entries()].sort((a, b) => a[0] - b[0]);
+  for (const [numeroFila, celdas] of filasOrdenadas) {
+    if (numeroFila <= datos.headerRow) continue;
+    const celdaNombre = celdas.get(`${numAColLetras(datos.nameColNum)}${numeroFila}`);
+    if (!celdaNombre || !String(celdaNombre.texto).trim()) continue;
+    const nombrePlantilla = String(celdaNombre.texto).trim();
+    const idTxt = datos.idColNum ? String(celdas.get(`${numAColLetras(datos.idColNum)}${numeroFila}`)?.texto || '').replace(/\D/g, '') : '';
+    const alumno = (idTxt && porDni.get(idTxt)) || porNombre.get(claveNormalizada(nombrePlantilla));
+    if (!alumno) {
+      sinCoincidencia.push(nombrePlantilla);
+      continue;
+    }
+    coincidentes++;
+    let tieneNotas = false;
+    competencias.forEach((comp, ci) => {
+      const nl = cualitativoAlumnoCompetencia(instrumentEvaluations, alumno, comp.id, period);
+      if (nl) tieneNotas = true;
+      xml = ponerCeldaInline(xml, numeroFila, datos.nlColNums[ci], nl || null);
+      const conclusion = nl === 'C' ? `No logra ${String(comp.name || '').toLowerCase()} de manera autónoma.` : null;
+      xml = ponerCeldaInline(xml, numeroFila, datos.conclColNums[ci], conclusion);
+    });
+    if (tieneNotas) conNotas++;
+  }
+
+  zip.file(datos.hoja.path, xml);
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+
+  return {
+    blob,
+    filename: file.name || `SIAGIE_${subject.name}_${className.replace(/\s+/g, '_')}_B${period}.xlsx`,
+    resumen: {
+      hoja: datos.hoja.name,
+      periodo: meta.periodoCodigo || `B${period}`,
+      grado: meta.gradoTexto || className,
+      seccion: meta.seccionTexto || seccionEsperada,
+      area: subject.name,
+      total: coincidentes + sinCoincidencia.length,
+      coincidentes,
+      conNotas,
+      sinNotas: coincidentes - conNotas,
+      sinCoincidencia
+    }
+  };
+};

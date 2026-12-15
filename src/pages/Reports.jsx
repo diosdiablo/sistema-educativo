@@ -1,9 +1,9 @@
 import { useState, useMemo } from 'react';
 import { useStore } from '../context/StoreContext';
 import { useCurrentPeriod } from '../lib/useCurrentPeriod';
-import { FileDown, CalendarCheck, Download, Table } from 'lucide-react';
+import { FileDown, CalendarCheck, Download, Table, Upload } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { loadTemplate, buildAttendanceData, exportDetailedGradesToExcel, getAverageQualitative, exportTemplateAuxiliar, exportRegNotas } from '../templates/exportTemplates';
+import { loadTemplate, buildAttendanceData, exportDetailedGradesToExcel, getAverageQualitative, exportTemplateAuxiliar, exportRegNotas, fillSiagieTemplate } from '../templates/exportTemplates';
 import { LEVELS, markFor, markIsOwn } from '../utils/attendanceLevels';
 
 const Reports = () => {
@@ -22,6 +22,11 @@ const Reports = () => {
   const [selectedClassFinal, setSelectedClassFinal] = useState('');
   const [selectedSubjectFinal, setSelectedSubjectFinal] = useState('');
   const [selectedPeriodFinal, setSelectedPeriodFinal] = useCurrentPeriod(periodDates, { fallback: '1' });
+  const [selectedClassSiagie, setSelectedClassSiagie] = useState('');
+  const [selectedSubjectSiagie, setSelectedSubjectSiagie] = useState('');
+  const [selectedPeriodSiagie, setSelectedPeriodSiagie] = useCurrentPeriod(periodDates, { fallback: '1' });
+  const [siagieFile, setSiagieFile] = useState(null);
+  const [siagieBusy, setSiagieBusy] = useState(false);
 
   const periods = ['1', '2', '3', '4'];
 
@@ -189,6 +194,46 @@ const Reports = () => {
     a.download = `RegNotas_${subject.name}_${selectedClassFinal.replace(/ /g, '_')}_B${selectedPeriodFinal}.xlsx`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleFillSiagie = async () => {
+    if (!selectedClassSiagie) { alert('Selecciona el grado y sección de la plantilla.'); return; }
+    if (!selectedSubjectSiagie) { alert('Selecciona el área curricular de la plantilla.'); return; }
+    if (!siagieFile) { alert('Primero subí el archivo Excel descargado del SIAGIE.'); return; }
+
+    setSiagieBusy(true);
+    try {
+      const classStudents = students.filter(s => cleanClassFilter(s, selectedClassSiagie));
+      const { blob, filename, resumen } = await fillSiagieTemplate(siagieFile, {
+        students: classStudents,
+        instrumentEvaluations,
+        subjects,
+        subjectId: selectedSubjectSiagie,
+        period: selectedPeriodSiagie,
+        className: selectedClassSiagie
+      });
+      const listaSinCoincidencia = resumen.sinCoincidencia.length
+        ? `\n• Sin coincidencia en la app (${resumen.sinCoincidencia.length}):\n${resumen.sinCoincidencia.slice(0, 10).map((n) => `  - ${n}`).join('\n')}${resumen.sinCoincidencia.length > 10 ? `\n  - …y ${resumen.sinCoincidencia.length - 10} más` : ''}`
+        : '';
+      const mensaje = `Plantilla SIAGIE lista:\n\n`
+        + `• Periodo ${resumen.periodo} — ${resumen.grado} ${resumen.seccion} — ${resumen.area}\n`
+        + `• Estudiantes en la plantilla: ${resumen.total}\n`
+        + `• Coinciden con la app: ${resumen.coincidentes} (con notas: ${resumen.conNotas}; todavía sin notas: ${resumen.sinNotas})`
+        + `${listaSinCoincidencia}\n\n`
+        + `Se descargará con el mismo nombre de archivo (${filename}). Después subila al SIAGIE en Evaluación → Periodo por Excel, sin renombrarla.\n\n¿Descargar?`;
+      if (!window.confirm(mensaje)) return;
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('No se pudo llenar la plantilla:\n\n' + (err?.message || err));
+    } finally {
+      setSiagieBusy(false);
+    }
   };
 
   const exportDetailedGrades = async () => {
@@ -492,6 +537,112 @@ const Reports = () => {
             <p><strong>Nota:</strong> Este reporte incluye el número de orden, notas finales y conclusiones descriptivas por cada competencia.</p>
           </div>
         </div>
+
+        {isAdmin && (
+        <div style={{
+          background: 'var(--bg-color-surface)',
+          borderRadius: '12px',
+          padding: '2rem',
+          border: '1px solid var(--border-color)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '1.5rem' }}>
+            <div style={{
+              padding: '10px',
+              background: 'var(--surface-muted)',
+              borderRadius: '10px'
+            }}>
+              <FileDown size={22} color="var(--accent-primary)" />
+            </div>
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 500, color: 'var(--text-primary)', margin: 0 }}>Plantilla SIAGIE (llenar y re-descargar)</h3>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
+                  Sección
+                </label>
+                <select
+                  className="input-field"
+                  value={selectedClassSiagie}
+                  onChange={(e) => setSelectedClassSiagie(e.target.value)}
+                >
+                  <option value="">-- Sección --</option>
+                  {classes.map(c => (
+                    <option key={c.id} value={c.name}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
+                  Periodo
+                </label>
+                <select
+                  className="input-field"
+                  value={selectedPeriodSiagie}
+                  onChange={(e) => setSelectedPeriodSiagie(e.target.value)}
+                >
+                  {periods.map(p => (
+                    <option key={p} value={p}>Bimestre {p}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
+                Área Curricular
+              </label>
+              <select
+                className="input-field"
+                value={selectedSubjectSiagie}
+                onChange={(e) => setSelectedSubjectSiagie(e.target.value)}
+              >
+                <option value="">-- Selecciona el Área --</option>
+                {subjects.map(s => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
+                Archivo descargado del SIAGIE (.xlsx)
+              </label>
+              <input
+                type="file"
+                accept=".xlsx"
+                className="input-field"
+                onChange={(e) => setSiagieFile(e.target.files?.[0] || null)}
+              />
+              {siagieFile && (
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.4rem' }}>{siagieFile.name}</div>
+              )}
+            </div>
+
+            <button
+              onClick={handleFillSiagie}
+              disabled={siagieBusy}
+              className="btn-primary"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                padding: '0.9rem',
+                opacity: siagieBusy ? 0.7 : 1
+              }}
+            >
+              <Upload size={20} />
+              {siagieBusy ? 'Llenando plantilla…' : 'Llenar plantilla y descargar'}
+            </button>
+          </div>
+
+          <div style={{ marginTop: '2rem', padding: '1rem', background: 'var(--surface-muted)', borderRadius: '12px', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+            <p><strong>Flujo:</strong> 1) Descargá la plantilla en SIAGIE (Evaluación → Periodo por Excel) sin cambiarle el nombre. 2) Subila acá: la app la llena con las notas registradas (mismo cálculo del Registro Final; la conclusión automática solo va cuando el NL es “C” y podés revisarla en SIAGIE antes de procesar). 3) Descargá el archivo devuelto y subilo al SIAGIE. La carga la hace el administrador de la IE.</p>
+          </div>
+        </div>
+        )}
 
 </div>
     </div>
