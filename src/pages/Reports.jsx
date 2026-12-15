@@ -54,6 +54,22 @@ const Reports = () => {
     return subjects.filter(s => ids.includes(s.id));
   }, [selectedClassFinal, isAdmin, currentUser, classes, subjects]);
 
+  const availableSubjectsSiagie = useMemo(() => {
+    if (!selectedClassSiagie) return subjects;
+    const classObj = classes.find(c => c.name === selectedClassSiagie);
+    if (!classObj) return subjects;
+    if (isAdmin) return subjects;
+    if (!currentUser?.assignments) return [];
+    const ids = currentUser.assignments
+      .filter(a => a.classId === classObj.id || a.class_id === classObj.id || a.classId === classObj.name)
+      .map(a => a.subjectId || a.subject_id);
+    return subjects.filter(s => ids.includes(s.id));
+  }, [selectedClassSiagie, isAdmin, currentUser, classes, subjects]);
+
+  // El llenado de la plantilla SIAGIE lo puede hacer cada docente de su
+  // sección/área; la carga final en el SIAGIE sigue siendo del administrador IE.
+  const canFillSiagie = isAdmin || currentUser?.role === 'teacher';
+
   const cleanClassFilter = (s, selected) => {
     if (!selected) return false;
     const cleanSelected = selected.trim().toLowerCase();
@@ -538,7 +554,7 @@ const Reports = () => {
           </div>
         </div>
 
-        {isAdmin && (
+        {canFillSiagie && (
         <div style={{
           background: 'var(--bg-color-surface)',
           borderRadius: '12px',
@@ -565,7 +581,7 @@ const Reports = () => {
                 <select
                   className="input-field"
                   value={selectedClassSiagie}
-                  onChange={(e) => setSelectedClassSiagie(e.target.value)}
+                  onChange={(e) => { setSelectedClassSiagie(e.target.value); setSelectedSubjectSiagie(''); }}
                 >
                   <option value="">-- Sección --</option>
                   {classes.map(c => (
@@ -599,7 +615,7 @@ const Reports = () => {
                 onChange={(e) => setSelectedSubjectSiagie(e.target.value)}
               >
                 <option value="">-- Selecciona el Área --</option>
-                {subjects.map(s => (
+                {availableSubjectsSiagie.map(s => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
@@ -639,7 +655,7 @@ const Reports = () => {
           </div>
 
           <div style={{ marginTop: '2rem', padding: '1rem', background: 'var(--surface-muted)', borderRadius: '12px', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            <p><strong>Flujo:</strong> 1) Descargá la plantilla en SIAGIE (Evaluación → Periodo por Excel) sin cambiarle el nombre. 2) Subila acá: la app la llena con las notas registradas (mismo cálculo del Registro Final; la conclusión automática solo va cuando el NL es “C” y podés revisarla en SIAGIE antes de procesar). 3) Descargá el archivo devuelto y subilo al SIAGIE. La carga la hace el administrador de la IE.</p>
+            <p><strong>Flujo:</strong> 1) Descargá la plantilla en SIAGIE (Evaluación → Periodo por Excel) sin cambiarle el nombre. 2) Subila acá: la app la llena con las notas registradas (mismo cálculo del Registro Final; la conclusión automática solo va cuando el NL es “C” y podés revisarla en SIAGIE antes de procesar). 3) Descargá el archivo devuelto y subilo al SIAGIE. Cada docente puede llenar las plantillas de su sección/área y entregar el archivo llenado para la carga, que la hace el administrador de la IE.</p>
           </div>
         </div>
         )}
