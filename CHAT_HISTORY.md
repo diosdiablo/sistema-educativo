@@ -23,6 +23,7 @@ Los 8 Excel B4 de `Downloads` (`RegNotas_05790860_20_F02026_B4_*.xlsx`) se verif
 - Se agregó numeración decimal propia al `numbering.xml` del `.docx` (abstractNum 26; numId 27/28/29 con reinicio en 1); formato Arial 8 pt, sangría colgante.
 - Respaldado el estado previo en `C:\Users\diosd\AppData\Local\Temp\opencode\INFORME TECNICO PEDAGOGICO 2026.pre-lista.docx`.
 - Verificado: el documento quedó con 7 tablas (se eliminaron las 3 del temario), las tablas 0–6 quedaron intactas y los 24 ítems reproducen exactamente el contenido de las tablas originales.
+- Ajuste posterior: en la lista del temario se dejaron **solo los temas**, quitando el paréntesis `(competencia · unidad · sesión)` de los 24 ítems; verificado contra la columna TEMA original.
 
 ## Sesión 2026-12-09
 ### Analisis: usar la app en otra escuela el proximo año
