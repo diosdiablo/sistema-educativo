@@ -24,6 +24,8 @@ Los 8 Excel B4 de `Downloads` (`RegNotas_05790860_20_F02026_B4_*.xlsx`) se verif
 - Respaldado el estado previo en `C:\Users\diosd\AppData\Local\Temp\opencode\INFORME TECNICO PEDAGOGICO 2026.pre-lista.docx`.
 - Verificado: el documento quedó con 7 tablas (se eliminaron las 3 del temario), las tablas 0–6 quedaron intactas y los 24 ítems reproducen exactamente el contenido de las tablas originales.
 - Ajuste posterior: en la lista del temario se dejaron **solo los temas**, quitando el paréntesis `(competencia · unidad · sesión)` de los 24 ítems; verificado contra la columna TEMA original.
+- A pedido del usuario ("letra muy baja") se subieron los tamaños: ítems de lista 8→**11 pt**, títulos de área 9→**12 pt**, línea introductoria 8→**10 pt**; el título del temario sigue en 14 pt. Respaldado el estado previo en `…\pre-tamano.docx`.
+- **Recuperación del archivo**: el usuario creía haberlo borrado de Downloads. En realidad estaba en `C:\Users\diosd\OneDrive\Escritorio\Archivos varios\2026\Informes Técnico Pedagógicos 2026\INFORME TECNICO PEDAGOGICO 2026.docx` (lo movió/sincronizó ahí). La papelera de reciclaje no lo tenía. Se corrigió el tamaño del glifo del número de la lista (abstractNum 2, `sz` 16→22 = 11 pt) para que iguale al texto, se guardó en OneDrive y se dejó **copia en Downloads**. Ambos verificados (zip íntegro, 24 ítems, 11 pt texto y número, numeración decimal con reinicio por bloque).
 
 ## Sesión 2026-12-09
 ### Analisis: usar la app en otra escuela el proximo año
