@@ -17,6 +17,13 @@ Los 8 Excel B4 de `Downloads` (`RegNotas_05790860_20_F02026_B4_*.xlsx`) se verif
 - **Verificación posterior**: docx recargado, zip íntegro, tablas 1–4 coinciden con Excel, totales internos cuadran, anexo 82 filas, ningún texto obsoleto (el único "19 estudiantes" restante es correcto: Mate C2 Inicio = 19, 36.5 %). Scripts en `C:\Users\diosd\AppData\Local\Temp\opencode\` (`update_informe.py`, `verify_updated.py`, `b4_data.json`).
 - **Pendiente nuevo**: decidir si se actualizan en la app las notas/rosters para que coincidan con los Excel B4. Los pendientes anteriores siguen vigentes (IA/Groq, contraseña `fcanevaro`, backups, tanda 3, SIAGIE de campo, rework paralelo sin integrar).
 
+### Temario del informe pasado de tabla a lista numerada
+
+- A pedido del usuario, las 3 tablas del temario (Matemática 1° A y B; Ciencia y Tecnología 3° B/C/D; Ciencia y Tecnología 5° A/B/C) se reemplazaron por **3 listas numeradas** (8 ítems cada una, 24 en total) con el formato `Tema (competencia · unidad · sesión)`.
+- Se agregó numeración decimal propia al `numbering.xml` del `.docx` (abstractNum 26; numId 27/28/29 con reinicio en 1); formato Arial 8 pt, sangría colgante.
+- Respaldado el estado previo en `C:\Users\diosd\AppData\Local\Temp\opencode\INFORME TECNICO PEDAGOGICO 2026.pre-lista.docx`.
+- Verificado: el documento quedó con 7 tablas (se eliminaron las 3 del temario), las tablas 0–6 quedaron intactas y los 24 ítems reproducen exactamente el contenido de las tablas originales.
+
 ## Sesión 2026-12-09
 ### Analisis: usar la app en otra escuela el proximo año
 
