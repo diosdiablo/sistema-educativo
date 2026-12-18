@@ -1,5 +1,22 @@
 # Historial de Chat - Sistema Educativo
 
+## Sesión 2026-12-18
+### Informe Técnico Pedagógico 2026 actualizado desde los 8 Excel B4 nuevos
+
+Los 8 Excel B4 de `Downloads` (`RegNotas_05790860_20_F02026_B4_*.xlsx`) se verificaron y se usaron para recalcular el informe Word; la app **no** se modificó.
+
+- **Excel verificados**: periodo `B4` en todos, estructura intacta, **82 alumnos distintos** (1°A 11, 1°B 11, 3°B 8, 3°C 1, 3°D 8, 5°A 14, 5°B 13, 5°C 16), DNIs de 8 dígitos sin duplicados, nombres sin duplicados, NL solo `AD/A/B/C` sin vacíos, conclusiones coherentes (C con texto "Tiene dificultades para ...", no-C vacío).
+- **Totales nuevos** (658 calificaciones = 52 de Matemática ×4 competencias + 150 de Ciencia ×3): AD 11 (1.7 %), A 205 (31.2 %), B 267 (40.6 %), C 175 (26.6 %). Matemática 33.7 % (Logrado+Destacado), Ciencia 32.4 %.
+- **App vs Excel**: 32 diferencias de NL alumno/competencia y rosters distintos (app 191 alumnos vs 202 en estos Excel, con variantes de nombres y faltantes/sobrantes). **No se sincronizó la app**; queda pendiente decidir si se actualizan notas/nómina de la app.
+- **`C:\Users\diosd\Downloads\INFORME TECNICO PEDAGOGICO 2026.docx` actualizado** (backup original en `C:\Users\diosd\AppData\Local\Temp\opencode\INFORME TECNICO PEDAGOGICO 2026.original.docx`). Cambios preservando formato:
+  - Párrafos 26–28: nueva distribución global, dificultades principales (Mate C2 36.5 % Inicio; Ciencia C3 29.3 % Inicio y 45.3 % Logrado+Destacado) y recuperación **82** (antes 95).
+  - Tabla 0 (resumen cualitativo): 11 celdas actualizadas en Mate C1/C3, Ciencia C1/C2/C3; Mate C2/C4 sin cambios (sus cifras coinciden con los Excel).
+  - Tablas 1–4 (conteos y % por sección y competencia): actualizadas y verificadas contra los Excel.
+  - Tabla 6 (anexo de recuperación): de 95 a **82 filas**; 13 alumnos salen (0 nuevos), 9 marcas `C` corregidas en alumnos que permanecen; 175 marcas `C` en total.
+  - Tablas 5 y 7–9 (temario) sin cambios; encabezados/pies sin datos.
+- **Verificación posterior**: docx recargado, zip íntegro, tablas 1–4 coinciden con Excel, totales internos cuadran, anexo 82 filas, ningún texto obsoleto (el único "19 estudiantes" restante es correcto: Mate C2 Inicio = 19, 36.5 %). Scripts en `C:\Users\diosd\AppData\Local\Temp\opencode\` (`update_informe.py`, `verify_updated.py`, `b4_data.json`).
+- **Pendiente nuevo**: decidir si se actualizan en la app las notas/rosters para que coincidan con los Excel B4. Los pendientes anteriores siguen vigentes (IA/Groq, contraseña `fcanevaro`, backups, tanda 3, SIAGIE de campo, rework paralelo sin integrar).
+
 ## Sesión 2026-12-09
 ### Analisis: usar la app en otra escuela el proximo año
 
