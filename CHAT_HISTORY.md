@@ -21,6 +21,15 @@ El usuario entregó `Downloads\Informe_Actividades_Extracurriculares_2026.docx` 
 - **Corrección de viñetas en la primera tabla**: a pedido del usuario, los 9 ítems de las celdas largas de la fila "Trabajo colegiado" (descripción y resultados) quedaron con viñeta de lista real (`numId 21`, `•`, sangría colgante 0.5"/−0.25", alineación izquierda, espacio posterior 2 pt), porque solo la primera línea de cada celda traía viñeta y el resto se leía desorganizado. Respaldado el estado previo en `Informe_Actividades_MARTEL_pre-vinetas.docx`; textos sin cambios y original intacto.
 - **Título subrayado en una línea**: a pedido del usuario, la primera línea (`INFORME Nº 008 ... -YGS`) quedó **subrayada** y en **11 pt** (antes 12 pt y saltaba a dos líneas: medía 15.57 cm frente a 15.00 cm útiles; a 11 pt mide 14.21 cm y entra en una sola línea). El archivo estaba abierto en Word durante el primer intento, por lo que el ajuste se aplicó al cerrarse el documento; respaldado el estado previo en `Informe_Actividades_MARTEL_pre-subrayado.docx`. Verificado: título Arial 11 negrita subrayado, viñetas y firma intactas, original sin cambios.
 
+### Consolidado de calificaciones bimestrales 2026 (estilo Registro Auxiliar)
+
+A pedido del usuario se generó **un solo archivo consolidado** con las calificaciones bimestrales por competencia de cada grado/sección, con el estilo visual del Registro Auxiliar (membrete, encabezados verde `#E2EFDA`/azul `#D9E2F3`, bordes, mismas familias tipográficas de la plantilla a escala legible):
+
+- **Archivo**: `C:\Users\diosd\Downloads\Consolidado_Calificaciones_Bimestrales_2026_MARTEL.xlsx` (9 hojas: `PORTADA` índice con hipervínculos + una por sección: `1°A/1°B MATEMÁTICA`, `3°B/3°C/3°D CIENCIA`, `5°A/5°B/5°C CIENCIA`).
+- **Cada hoja**: título del registro, IEP/área/grado/docente/sección, tabla de estudiantes (unión de nóminas B1–B4 por DNI, orden alfabético) con columnas **B1–B4 por competencia** (C1–C4 Matemática; C1–C3 Ciencia) tomadas de los SIAGIE 2026, y al final un bloque "Distribución de niveles por competencia y bimestre" (conteos AD/A/B/C). Sin promedio anual (no fue pedido; no se inventa la regla).
+- **Huecos**: celdas en blanco donde el estudiante no tiene nota ese bimestre; en `3°B CIENCIA` todo el **B1 quedó en blanco** con nota al pie, porque ese archivo SIAGIE no está en Downloads (mismo faltante que en los Registros Auxiliares).
+- **Verificado** (`gen_consolidado.py` / `verify_consolidado.py` en temp): 208 estudiantes (unión), **2 704 celdas** contrastadas contra `siagie_2026.json` (123 blancos esperados), resúmenes de distribución exactos, portada con conteos correctos.
+
 ## Sesión 2026-12-18
 ### Informe Técnico Pedagógico 2026 actualizado desde los 8 Excel B4 nuevos
 
