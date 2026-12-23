@@ -33,6 +33,7 @@ A pedido del usuario se generó **un solo archivo consolidado** con las califica
   - **Registro Auxiliar B1 de 3°B Ciencia** generado en `Registros Auxiliares 2026\B1\` con el mismo método (4 criterios aleatorios reproducen el NL; conclusiones normalizadas al texto de los demás bimestres). Verificado: 66/66 celdas.
   - **Consolidado regenerado** (`siagie_full.json`): la hoja `3°B CIENCIA` ya tiene el B1 lleno (unión de 23 estudiantes: Vicente Saavedra Armas solo aparece en B1 y Lourdes Anita Saavedra Armas no aparece en B1, por eso quedan algunos blancos), resumen B1 poblado y portada sin observaciones. Verificado: 2 716 celdas contrastadas (69 blancos esperados). El archivo estaba abierto en Excel sin cambios (`Saved=True`), se cerró sin guardar para regenerarlo y se reabrió.
   - `LEEME.txt` de la carpeta de Registros Auxiliares actualizado: **32/32 registros completos**.
+- **Ajuste de tamaño en el consolidado**: a pedido del usuario, los apellidos y nombres de las 8 hojas de datos bajaron de 11 a **10 pt** (209 celdas; la portada no se tocó). Respaldado el estado previo en `Consolidado_pre-nombres10.xlsx`.
 
 ## Sesión 2026-12-18
 ### Informe Técnico Pedagógico 2026 actualizado desde los 8 Excel B4 nuevos
