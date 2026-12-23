@@ -1,5 +1,16 @@
 # Historial de Chat - Sistema Educativo
 
+## Sesión 2026-12-22
+### Registros Auxiliares 2026 completados desde los archivos SIAGIE
+
+A pedido del usuario, se generaron los Registros Auxiliares de los 4 bimestres con el formato que exporta la app (`public/templates/plantilla-registro-auxiliar.xlsx`, 4 criterios por competencia + Nivel de Logro + Conclusión + Resumen), usando las notas bimestrales de los archivos SIAGIE 2026 de `Downloads` (`RegNotas_05790860_20_F02026_B*.xlsx`).
+
+- **Salida**: `C:\Users\diosd\Downloads\Registros Auxiliares 2026\` (subcarpetas `B1`–`B4`, nombres `Registro_Auxiliar_<Área>_<grado>_<sección>_B<n>.xlsx` como los de la app, más `LEEME.txt`). **31 archivos** generados; la app y su código no se modificaron.
+- **Cobertura**: Matemática 1° A/B y Ciencia y Tecnología 3° B/C/D, 5° A/B/C. B2, B3 y B4 completos (8/8); **falta el B1 de 3° B – Ciencia y Tecnología** porque ese archivo SIAGIE no está en Downloads (no se sustituyó con datos de la app). Queda pendiente si el usuario lo descarga de SIAGIE.
+- **Generación de evidencias (pedida por el usuario)**: por alumno y competencia se eligen al azar 4 letras **vecinas** al nivel bimestral (p. ej. para `A`: mezcla de `A` con `B`/`AD` tipo `A, A, B, A`) con semilla reproducible por DNI+bimestre+competencia, de modo que el promedio de las 4 reproduce exactamente el NL del SIAGIE. El Nivel de Logro y el Resumen se escriben con ese NL, y la Conclusión descriptiva se copia del SIAGIE (solo viene en `C`).
+- **Verificación independiente** (scripts `gen_registros.py` / `verify_registros.py` y datos en `siagie_2026.json` en `AppData\Local\Temp\opencode\`): los 31 archivos reabren bien, encabezados correctos (IEP/área/docente/bimestre/grado/sección), estudiantes = nómina SIAGIE en orden alfabético, y las **2 581 celdas** de competencia cuadran tanto con los umbrales de la app (`computeAutoQual`) como con el `ROUND(AVERAGE(...),0)` de la plantilla. Nota: se corrigió el tipado de celdas de texto a `t="inlineStr"` válido (la app escribe el nivel como `<v>A</v>` numérico, que Excel tolera pero lectores estrictos no).
+- Datos de entrada: 791 filas-alumno sumando los 31 archivos; todas las NL válidas, sin DNIs duplicados; conclusiones solo en `C` (671), nunca en `AD/A/B` (igual que en el B4 auditado antes).
+
 ## Sesión 2026-12-18
 ### Informe Técnico Pedagógico 2026 actualizado desde los 8 Excel B4 nuevos
 
