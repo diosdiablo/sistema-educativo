@@ -11,6 +11,14 @@ A pedido del usuario, se generaron los Registros Auxiliares de los 4 bimestres c
 - **Verificación independiente** (scripts `gen_registros.py` / `verify_registros.py` y datos en `siagie_2026.json` en `AppData\Local\Temp\opencode\`): los 31 archivos reabren bien, encabezados correctos (IEP/área/docente/bimestre/grado/sección), estudiantes = nómina SIAGIE en orden alfabético, y las **2 581 celdas** de competencia cuadran tanto con los umbrales de la app (`computeAutoQual`) como con el `ROUND(AVERAGE(...),0)` de la plantilla. Nota: se corrigió el tipado de celdas de texto a `t="inlineStr"` válido (la app escribe el nivel como `<v>A</v>` numérico, que Excel tolera pero lectores estrictos no).
 - Datos de entrada: 791 filas-alumno sumando los 31 archivos; todas las NL válidas, sin DNIs duplicados; conclusiones solo en `C` (671), nunca en `AD/A/B` (igual que en el B4 auditado antes).
 
+### Informe de Actividades Extracurriculares 2026 adaptado como archivo nuevo
+
+El usuario entregó `Downloads\Informe_Actividades_Extracurriculares_2026.docx` (informe Nº 008 de otra docente, Peggy Ruíz García) y pidió adaptarlo con sus datos manteniendo el estilo de sus informes, **como archivo nuevo** (sin tocar el original).
+
+- **Archivo nuevo**: `C:\Users\diosd\Downloads\Informe_Actividades_Extracurriculares_2026_MARTEL.docx`. El original quedó intacto (mismo hash/tamaño) y respaldado en `AppData\Local\Temp\opencode\Informe_Actividades_Extracurriculares_2026.original.docx`.
+- **Adaptación**: membrete `INFORME Nº 008 -2026- (JCMV)`, DE `Prof. Julio César Martel Vásquez` (Matemática y Ciencia y Tecnología), saludo con su voz ("Tengo el agrado de dirigirme a usted..."), encabezados `I. ANTECEDENTES`, `II. ACCIONES...`, `III. CONCLUSIONES`, `ANEXOS:`, cierre y firma centrada idénticos a su informe técnico. Se conservaron la estructura y los conteos del documento fuente (trabajo colegiado 6 reuniones; atención a padres 4; atención a estudiantes/refuerzo 4), pero las descripciones y conclusiones ahora usan sus datos: secciones 1° A/B y 3° B/C/D, 5° A/B/C; dificultades 36.5 % (Regularidad) y 29.3 % (Diseña); 82 estudiantes en recuperación y temario de subsanación en el anexo. El párrafo legal de antecedentes (R.V.M. 148-2023-MINEDU) se mantuvo intacto.
+- **Estilo aplicado**: Arial en todo el cuerpo (encabezados en negrita 12/11, cuerpo 11 justificado), tablas en `Normal Table` centradas con los bordes de su informe técnico (encabezados Arial 10 negrita, celdas Arial 9). Verificado al recargar: sin rastros de la docente anterior (Peggy/Ruíz/PRG/saludarla), con sus datos presentes, zip íntegro.
+
 ## Sesión 2026-12-18
 ### Informe Técnico Pedagógico 2026 actualizado desde los 8 Excel B4 nuevos
 
